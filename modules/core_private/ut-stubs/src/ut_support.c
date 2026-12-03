@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -43,13 +43,13 @@ uint8 UT_Endianess;
 static char           UT_appname[80];
 static char           UT_subsys[5];
 static CFE_ES_AppId_t UT_AppID;
-static uint32         UT_LastCDSSize = 0;
+static size_t         UT_LastCDSSize = 0;
 
 typedef union
 {
     long long int AlignLong;
     long double   AlignDbl;
-    void *        AlignPtr;
+    void         *AlignPtr;
     char          Content[2 * CFE_PLATFORM_ES_MAX_BLOCK_SIZE];
 } UT_Buffer_t;
 
@@ -57,6 +57,12 @@ static UT_Buffer_t UT_CFE_ES_MemoryPool;
 static UT_Buffer_t UT_CDS_Data;
 static UT_Buffer_t UT_SyslogBuffer;
 static UT_Buffer_t UT_PrintfBuffer;
+
+/* counter values for HK TLM counter verification */
+#define UT_MAX_COUNTERS_PER_TEST 4
+static uint32 UT_NumCountersTracked                   = 0;
+static uint8 *UT_CounterPtr[UT_MAX_COUNTERS_PER_TEST] = { NULL };
+
 static union
 {
     UT_Buffer_t        Buff;
@@ -68,6 +74,13 @@ static uint16 UT_SendTimedEventHistory[UT_EVENT_HISTORY_SIZE];
 static uint16 UT_SendEventAppIDHistory[UT_EVENT_HISTORY_SIZE * 10];
 
 int32 dummy_function(void);
+
+#ifdef CFE_EDS_ENABLED
+#include "edsmsg_dispatcher.h"
+static const UT_EntryKey_t UT_TABLE_DISPATCHER = UT_KEY(CFE_EDSMSG_Dispatch);
+#else
+static const UT_EntryKey_t UT_TABLE_DISPATCHER = 0;
+#endif
 
 /*
 ** Functions
@@ -114,6 +127,8 @@ void UT_Init(const char *subsys)
     {
         UT_Endianess = UT_BIG_ENDIAN;
     }
+
+    UT_NumCountersTracked = 0;
 }
 
 /*
@@ -121,10 +136,24 @@ void UT_Init(const char *subsys)
 */
 void UT_InitData(void)
 {
+    uint32 i;
+
     /*
      * Purge all entries in the entire stub table
      */
     UT_ResetState(0);
+
+    /* Reset counter values for HK TLM counter verification */
+    for (i = 0; i < UT_NumCountersTracked; ++i)
+    {
+        if (UT_CounterPtr[i] != NULL)
+        {
+            *(UT_CounterPtr[i]) = 0;
+            UT_CounterPtr[i]    = NULL;
+        }
+    }
+
+    UT_NumCountersTracked = 0;
 
     /*
      * Set up entries to capture Events and Syslog writes
@@ -195,30 +224,104 @@ void UT_ResetPoolBufferIndex(void)
     UT_SetDataBuffer(UT_KEY(CFE_ES_GetPoolBuf), &UT_CFE_ES_MemoryPool, sizeof(UT_CFE_ES_MemoryPool), false);
 }
 
+void UT_DispatchTableHandler(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    UT_TaskPipeDispatchId_t *DispatchId    = UserObj;
+    const CFE_SB_Buffer_t   *Buffer        = UT_Hook_GetArgValueByName(Context, "Buffer", const CFE_SB_Buffer_t *);
+    const void              *DispatchTable = UT_Hook_GetArgValueByName(Context, "DispatchTable", const void *);
+    const uint8             *Addr;
+    CFE_Status_t (*MsgHandler)(const CFE_SB_Buffer_t *);
+    CFE_Status_t Status;
+
+    MsgHandler = NULL;
+    UT_Stub_GetInt32StatusCode(Context, &Status);
+
+    if (Status == 0 && DispatchId != NULL)
+    {
+        Status = DispatchId->DispatchError;
+
+        if (DispatchId->Method == UT_TaskPipeDispatchMethod_TABLE_OFFSET && DispatchTable != NULL)
+        {
+            Addr  = DispatchTable;
+            Addr += DispatchId->TableOffset;
+            memcpy(&MsgHandler, Addr, sizeof(void *));
+        }
+    }
+
+    if (MsgHandler != NULL)
+    {
+        Status = MsgHandler(Buffer);
+    }
+
+    UT_Stub_SetReturnValue(FuncKey, Status);
+}
+
 /*
 ** Sets up the MSG stubs in preparation to invoke a "TaskPipe" dispatch function
 **
 ** This is part of the general UT_CallTaskPipe process, but split off to support use cases
 ** where the task pipe is reached through other means.
 */
-void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq, CFE_MSG_Size_t MsgSize,
-                              bool ExpectFailureEvent)
+void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq,
+                              CFE_MSG_Size_t                 MsgSize,
+                              bool                           ExpectFailureEvent)
 {
+    CFE_Status_t ErrorCode;
+
     if (DispatchReq != NULL)
     {
-        /* Set up for the typical task pipe related calls */
-        UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), (void *)&DispatchReq->MsgId, sizeof(DispatchReq->MsgId), true);
-        UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSize, sizeof(MsgSize), true);
-        UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), (void *)&DispatchReq->CommandCode,
-                         sizeof(DispatchReq->CommandCode), true);
+        if (DispatchReq->Method == UT_TaskPipeDispatchMethod_MSG_ID_CC)
+        {
+            /* Set up for the typical task pipe related calls */
+            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), (void *)&DispatchReq->MsgId, sizeof(DispatchReq->MsgId), true);
+            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSize, sizeof(MsgSize), true);
+            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode),
+                             (void *)&DispatchReq->CommandCode,
+                             sizeof(DispatchReq->CommandCode),
+                             true);
+        }
 
-        /* If a failure event is being set up, also set for MsgId/FcnCode retrieval as part of failure event reporting
-         */
-        if (ExpectFailureEvent)
+        if (DispatchReq->Method == UT_TaskPipeDispatchMethod_TABLE_OFFSET)
+        {
+            /* If the code uses EDS dispatch, this will invoke the right member function from the table (based on
+             * offset).  This requires setting up the function used for table dispatching first. */
+            if (UT_TABLE_DISPATCHER == 0)
+            {
+                UtAssert_Failed(
+                    "Setup error: Method set to TABLE_OFFSET but table dispatcher function is not configured");
+            }
+            else
+            {
+                UT_SetHandlerFunction(UT_TABLE_DISPATCHER, UT_DispatchTableHandler, (void *)DispatchReq);
+            }
+        }
+
+        /* If a failure event is being set up, set for MsgId/FcnCode retrieval as part of failure event reporting  */
+        if (ExpectFailureEvent || DispatchReq->DispatchError != CFE_SUCCESS)
         {
             UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), (void *)&DispatchReq->MsgId, sizeof(DispatchReq->MsgId), true);
-            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), (void *)&DispatchReq->CommandCode,
-                             sizeof(DispatchReq->CommandCode), true);
+            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSize, sizeof(MsgSize), true);
+            UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode),
+                             (void *)&DispatchReq->CommandCode,
+                             sizeof(DispatchReq->CommandCode),
+                             true);
+
+            if (UT_TABLE_DISPATCHER != 0)
+            {
+                /* If the code uses EDS dispatch, this will cause it to return the specified error */
+                if (DispatchReq->DispatchError != CFE_SUCCESS)
+                {
+                    ErrorCode = DispatchReq->DispatchError;
+                }
+                else
+                {
+                    /* If not specified, default to WRONG_MSG_LENGTH as this feature was historically used for testing
+                     * bad length */
+                    ErrorCode = CFE_STATUS_WRONG_MSG_LENGTH;
+                }
+
+                UT_SetDefaultReturnValue(UT_TABLE_DISPATCHER, ErrorCode);
+            }
         }
     }
     else
@@ -227,6 +330,10 @@ void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq, CFE_MS
         UT_ResetState(UT_KEY(CFE_MSG_GetMsgId));
         UT_ResetState(UT_KEY(CFE_MSG_GetSize));
         UT_ResetState(UT_KEY(CFE_MSG_GetFcnCode));
+        if (UT_TABLE_DISPATCHER != 0)
+        {
+            UT_ResetState(UT_TABLE_DISPATCHER);
+        }
     }
 }
 
@@ -236,8 +343,10 @@ void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq, CFE_MS
 ** This first sets up the various stubs according to the test case,
 ** then invokes the pipe function.
 */
-void UT_CallTaskPipe(void (*TaskPipeFunc)(const CFE_SB_Buffer_t *), const CFE_MSG_Message_t *MsgPtr, size_t MsgSize,
-                     UT_TaskPipeDispatchId_t DispatchId)
+void UT_CallTaskPipe(void (*TaskPipeFunc)(const CFE_SB_Buffer_t *),
+                     const CFE_MSG_Message_t *MsgPtr,
+                     size_t                   MsgSize,
+                     UT_TaskPipeDispatchId_t  DispatchId)
 {
     union
     {
@@ -266,14 +375,16 @@ void UT_CallTaskPipe(void (*TaskPipeFunc)(const CFE_SB_Buffer_t *), const CFE_MS
 int32 UT_SoftwareBusSnapshotHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context)
 {
     UT_SoftwareBusSnapshot_Entry_t *Snapshot = UserObj;
-    const CFE_MSG_Message_t *       MsgPtr   = UT_Hook_GetArgValueByName(Context, "MsgPtr", CFE_MSG_Message_t *);
+    const CFE_MSG_Message_t        *MsgPtr   = UT_Hook_GetArgValueByName(Context, "MsgPtr", CFE_MSG_Message_t *);
+    const uint8_t                  *BytePtr;
 
     if (MsgPtr != NULL && Snapshot != NULL)
     {
         ++Snapshot->Count;
         if (Snapshot->SnapshotSize > 0 && Snapshot->SnapshotBuffer != NULL)
         {
-            memcpy(Snapshot->SnapshotBuffer, &MsgPtr->Byte[Snapshot->SnapshotOffset], Snapshot->SnapshotSize);
+            BytePtr = (const uint8 *)MsgPtr;
+            memcpy(Snapshot->SnapshotBuffer, &BytePtr[Snapshot->SnapshotOffset], Snapshot->SnapshotSize);
         }
     }
 
@@ -310,7 +421,7 @@ void UT_SetStatusBSPResetArea(int32 status, uint32 Signature, uint32 ClockSignal
 /*
 ** Set the contents of the buffer to read
 */
-void UT_SetReadBuffer(void *Buff, int NumBytes)
+void UT_SetReadBuffer(void *Buff, size_t NumBytes)
 {
     UT_SetDataBuffer(UT_KEY(OS_read), Buff, NumBytes, true);
 }
@@ -318,7 +429,7 @@ void UT_SetReadBuffer(void *Buff, int NumBytes)
 /*
 ** Set the contents of the header to read
 */
-void UT_SetReadHeader(void *Hdr, int NumBytes)
+void UT_SetReadHeader(void *Hdr, size_t NumBytes)
 {
     UT_SetDataBuffer(UT_KEY(CFE_FS_ReadHeader), Hdr, NumBytes, true);
 }
@@ -334,7 +445,7 @@ void UT_SetDummyFuncRtn(int Return)
 /*
 ** Set the size of the ES reset area
 */
-void UT_SetSizeofESResetArea(int32 Size)
+void UT_SetSizeofESResetArea(size_t Size)
 {
     UT_ResetState(UT_KEY(CFE_PSP_GetResetArea));
     if (Size > 0)
@@ -351,12 +462,12 @@ void UT_SetSizeofESResetArea(int32 Size)
 /*
 ** Set the CDS size returned by the BSP
 */
-uint8 *UT_SetCDSSize(int32 Size)
+uint8 *UT_SetCDSSize(size_t Size)
 {
     UT_ResetState(UT_KEY(CFE_PSP_GetCDSSize));
     UT_ResetState(UT_KEY(CFE_PSP_ReadFromCDS));
     UT_ResetState(UT_KEY(CFE_PSP_WriteToCDS));
-    if (Size <= 0)
+    if (Size == 0)
     {
         UT_LastCDSSize = 0;
         return NULL;
@@ -393,7 +504,9 @@ void UT_ClearEventHistory(void)
     UT_ResetState(UT_KEY(CFE_EVS_SendTimedEvent));
     UT_SetDataBuffer(UT_KEY(CFE_EVS_SendEvent), UT_SendEventHistory, sizeof(UT_SendEventHistory), false);
     UT_SetDataBuffer(UT_KEY(CFE_EVS_SendTimedEvent), UT_SendTimedEventHistory, sizeof(UT_SendTimedEventHistory), false);
-    UT_SetDataBuffer(UT_KEY(CFE_EVS_SendEventWithAppID), UT_SendEventAppIDHistory, sizeof(UT_SendEventAppIDHistory),
+    UT_SetDataBuffer(UT_KEY(CFE_EVS_SendEventWithAppID),
+                     UT_SendEventAppIDHistory,
+                     sizeof(UT_SendEventAppIDHistory),
                      false);
 }
 
@@ -402,13 +515,13 @@ static bool UT_CheckEventHistoryFromFunc(UT_EntryKey_t Func, uint16 EventIDToSea
     bool    Result = false;
     size_t  Position;
     size_t  MaxSize;
-    void *  TempBuff;
+    void   *TempBuff;
     uint16 *EvBuf;
 
     UT_GetDataBuffer(Func, &TempBuff, &MaxSize, &Position);
     if (TempBuff != NULL && MaxSize > 0)
     {
-        EvBuf = TempBuff;
+        EvBuf     = TempBuff;
         Position /= sizeof(*EvBuf);
         while (Position > 0)
         {
@@ -430,9 +543,9 @@ static bool UT_CheckEventHistoryFromFunc(UT_EntryKey_t Func, uint16 EventIDToSea
 */
 bool UT_EventIsInHistory(uint16 EventIDToSearchFor)
 {
-    return (UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendEvent), EventIDToSearchFor) ||
-            UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendEventWithAppID), EventIDToSearchFor) ||
-            UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendTimedEvent), EventIDToSearchFor));
+    return (UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendEvent), EventIDToSearchFor)
+            || UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendEventWithAppID), EventIDToSearchFor)
+            || UT_CheckEventHistoryFromFunc(UT_KEY(CFE_EVS_SendTimedEvent), EventIDToSearchFor));
 }
 
 /*
@@ -443,7 +556,7 @@ uint16 UT_GetNumEventsSent(void)
     uint16 Total = 0;
     size_t Position;
     size_t MaxSize;
-    void * EvBuf;
+    void  *EvBuf;
 
     UT_GetDataBuffer(UT_KEY(CFE_EVS_SendEvent), &EvBuf, &MaxSize, &Position);
     Total += Position / sizeof(uint16);
@@ -460,18 +573,18 @@ uint16 UT_GetNumEventsSent(void)
 */
 void UT_DisplayPkt(CFE_MSG_Message_t *MsgPtr, size_t size)
 {
-    uint8 *BytePtr = MsgPtr->Byte;
+    uint8 *BytePtr = (uint8 *)MsgPtr;
     size_t i;
     size_t BufSize = UT_MAX_MESSAGE_LENGTH;
     char   DisplayMsg[UT_MAX_MESSAGE_LENGTH];
-    char * msgPtr = DisplayMsg;
+    char  *msgPtr = DisplayMsg;
 
     DisplayMsg[0] = '\0';
 
     for (i = 0; i < size && BufSize > 3; i++)
     {
         snprintf(msgPtr, BufSize, "%02x ", *BytePtr);
-        msgPtr += 3;
+        msgPtr  += 3;
         BufSize -= 3;
         ++BytePtr;
     }
@@ -507,7 +620,7 @@ CFE_ES_ResetData_t *UT_GetResetDataPtr(void)
 ** But on the upside this concession avoids a far more complicated issue of
 ** needing a fully-fledged implementation of printf in the OS_printf stub.
 */
-static int UT_StrCmpFormatStr(const char *FormatStr, const char *TestStr, uint32 FormatLength, uint32 TestLength)
+static int UT_StrCmpFormatStr(const char *FormatStr, const char *TestStr, size_t FormatLength, size_t TestLength)
 {
     const char *ChunkStart;
     const char *ChunkEnd;
@@ -592,10 +705,10 @@ static int UT_StrCmpFormatStr(const char *FormatStr, const char *TestStr, uint32
                 break;
             }
 
-            WildCard = 0;
-            ChunkStart += ChunkLen;
-            TestStart += ChunkLen;
-            TestLength -= ChunkLen;
+            WildCard      = 0;
+            ChunkStart   += ChunkLen;
+            TestStart    += ChunkLen;
+            TestLength   -= ChunkLen;
             FormatLength -= ChunkLen;
         }
     }
@@ -607,18 +720,18 @@ static int UT_StrCmpFormatStr(const char *FormatStr, const char *TestStr, uint32
  * A string comparison function that will match exact strings only
  * (Printf style conversion strings are compared literally)
  */
-static int UT_StrCmpExact(const char *RefStr, const char *TestStr, uint32 RefLength, uint32 TestLength)
+static int UT_StrCmpExact(const char *RefStr, const char *TestStr, size_t RefLength, size_t TestLength)
 {
     return (RefLength == TestLength && memcmp(RefStr, TestStr, RefLength) == 0);
 }
 
-static uint32 UT_GetMessageCount(const char *Msg, UT_Buffer_t *Buf,
-                                 int (*Comparator)(const char *, const char *, uint32, uint32))
+static uint32
+UT_GetMessageCount(const char *Msg, UT_Buffer_t *Buf, int (*Comparator)(const char *, const char *, size_t, size_t))
 {
     uint32 Count  = 0;
     uint32 MsgLen = strlen(Msg);
-    char * Start  = Buf->Content;
-    char * End;
+    char  *Start  = Buf->Content;
+    char  *End;
 
     while (MsgLen > 0 && Msg[MsgLen - 1] == '\n')
     {
@@ -664,8 +777,11 @@ uint32 UT_PrintfIsInHistory(const char *MsgToSearchFor)
     return UT_GetMessageCount(MsgToSearchFor, &UT_PrintfBuffer, UT_StrCmpFormatStr);
 }
 
-bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t Status, UtAssert_CaseType_t CaseType, const char *File, uint32 Line,
-                                    const char *Text)
+bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t        Status,
+                                    UtAssert_CaseType_t CaseType,
+                                    const char         *File,
+                                    uint32              Line,
+                                    const char         *Text)
 {
     bool Result = (Status >= CFE_SUCCESS);
 
@@ -677,7 +793,10 @@ bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t Status, UtAssert_CaseType_t Cas
     return Result;
 }
 
-bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, const char *Desc,
+bool CFE_UtAssert_MessageCheck_Impl(bool        Status,
+                                    const char *File,
+                                    uint32      Line,
+                                    const char *Desc,
                                     const char *FormatString)
 {
     char        ScrubbedFormat[256];
@@ -709,6 +828,50 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
     ScrubbedFormat[FormatLen + 1] = '\'';
     ScrubbedFormat[FormatLen + 2] = 0;
 
-    return UtAssert_GenericSignedCompare(Status, UtAssert_Compare_GT, 0, UtAssert_Radix_DECIMAL, File, Line, Desc,
-                                         ScrubbedFormat, "");
+    return UtAssert_GenericSignedCompare(Status,
+                                         UtAssert_Compare_GT,
+                                         0,
+                                         UtAssert_Radix_DECIMAL,
+                                         File,
+                                         Line,
+                                         Desc,
+                                         ScrubbedFormat,
+                                         "");
+}
+
+bool CFE_UtAssert_VerifyTlmCounterImpl(uint8 *Count, const char *File, uint32 Line, const char *Text)
+{
+    uint8  Actual;
+    uint8  Expected;
+    uint32 i;
+
+    for (i = 0; i < UT_NumCountersTracked; ++i)
+    {
+        if (UT_CounterPtr[i] == Count)
+        {
+            break;
+        }
+    }
+
+    if (i == UT_NumCountersTracked && i < UT_MAX_COUNTERS_PER_TEST)
+    {
+        UT_CounterPtr[i] = Count;
+        ++UT_NumCountersTracked;
+    }
+
+    /* This increments the stub count for the key */
+    UT_DefaultStubImpl("**TLM COUNT**", (UT_EntryKey_t)Count, 0, NULL);
+
+    /* Expected counter values for HK TLM counter verification */
+    Expected = UT_GetStubCount((UT_EntryKey_t)Count);
+    Actual   = *Count;
+
+    return UtAssertEx((Actual == Expected),
+                      UTASSERT_CASETYPE_FAILURE,
+                      File,
+                      Line,
+                      "TLM counter: %s (%u) == %u",
+                      Text,
+                      (unsigned int)Actual,
+                      (unsigned int)Expected);
 }

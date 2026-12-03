@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -37,582 +37,13 @@
 ** Includes
 */
 #include "es_UT.h"
+#include "es_ut_helpers.h"
 #include "target_config.h"
 #include "cfe_config.h"
+#include "target_objtab.h"
 
-#define ES_UT_CDS_BLOCK_SIZE 16
-
-/*
- * A size which meets the minimum CDS size
- * requirements for the implementation, but
- * not much larger.
- */
-#define ES_UT_CDS_SMALL_TEST_SIZE (56 * 1024)
-
-/*
- * A size which has room for actual allocations
- */
-#define ES_UT_CDS_LARGE_TEST_SIZE (128 * 1024)
-
-extern CFE_ES_Global_t CFE_ES_Global;
-
+/* Note this is defined in ut_support, part of core_private */
 int32 dummy_function(void);
-
-/*
-** Global variables
-*/
-
-/*
- * Pointer to reset data that will be re-configured/preserved across calls to ES_ResetUnitTest()
- */
-static CFE_ES_ResetData_t *ES_UT_PersistentResetData = NULL;
-
-/* Buffers to support memory pool testing */
-typedef union
-{
-    CFE_ES_PoolAlign_t Align; /* make aligned */
-    uint8              Data[300];
-} CFE_ES_GMP_DirectBuffer_t;
-
-typedef struct
-{
-    CFE_ES_GenPoolBD_t BD;
-    CFE_ES_PoolAlign_t Align;                                        /* make aligned */
-    uint8              Spare;                                        /* make unaligned */
-    uint8              Data[(sizeof(CFE_ES_GenPoolBD_t) * 4) + 157]; /* oddball size */
-} CFE_ES_GMP_IndirectBuffer_t;
-
-CFE_ES_GMP_DirectBuffer_t   UT_MemPoolDirectBuffer;
-CFE_ES_GMP_IndirectBuffer_t UT_MemPoolIndirectBuffer;
-
-/* Create a startup script buffer for a maximum of 5 lines * 80 chars/line */
-char StartupScript[MAX_STARTUP_SCRIPT];
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_NOOP_CC = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID),
-                                                                   .CommandCode = CFE_ES_NOOP_CC};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_RESET_COUNTERS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_RESET_COUNTERS_CC};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_RESTART_CC = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID),
-                                                                      .CommandCode = CFE_ES_RESTART_CC};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_START_APP_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_START_APP_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_STOP_APP_CC = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID),
-                                                                       .CommandCode = CFE_ES_STOP_APP_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_RESTART_APP_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_RESTART_APP_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_RELOAD_APP_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_RELOAD_APP_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_QUERY_ONE_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_QUERY_ONE_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_QUERY_ALL_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_QUERY_ALL_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_QUERY_ALL_TASKS_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_CLEAR_SYSLOG_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_CLEAR_SYSLOG_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_WRITE_SYSLOG_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_OVER_WRITE_SYSLOG_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_CLEAR_ER_LOG_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_CLEAR_ER_LOG_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_WRITE_ER_LOG_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_START_PERF_DATA_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_STOP_PERF_DATA_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_SET_PERF_FILTER_MASK_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_SET_PERF_FILTER_MASK_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_SET_PERF_TRIGGER_MASK_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_RESET_PR_COUNT_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_RESET_PR_COUNT_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_SET_MAX_PR_COUNT_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_SET_MAX_PR_COUNT_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_DELETE_CDS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_DELETE_CDS_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_SEND_MEM_POOL_STATS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_SEND_MEM_POOL_STATS_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID), .CommandCode = CFE_ES_DUMP_CDS_REGISTRY_CC};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_CMD_INVALID_CC = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_CMD_MID),
-                                                                      .CommandCode = CFE_ES_DUMP_CDS_REGISTRY_CC + 2};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_ES_SEND_HK = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_ES_SEND_HK_MID)};
-
-/*
-** Functions
-*/
-CFE_ResourceId_t ES_UT_MakeAppIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up AppID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    return CFE_ResourceId_FromInteger(ArrayIdx + CFE_ES_APPID_BASE);
-}
-
-CFE_ResourceId_t ES_UT_MakeTaskIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up TaskID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    uint32 Base;
-
-    /* The base to use depends on whether STRICT mode is enabled or not */
-#ifndef CFE_RESOURCEID_STRICT //_MODE
-    Base = CFE_ES_TASKID_BASE;
-#else
-    Base = 0x40010000; /* note this is NOT the same as the normal OSAL task ID base */
-#endif
-
-    return CFE_ResourceId_FromInteger(ArrayIdx + Base);
-}
-
-CFE_ResourceId_t ES_UT_MakeLibIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up LibID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    return CFE_ResourceId_FromInteger(ArrayIdx + CFE_ES_LIBID_BASE);
-}
-
-CFE_ResourceId_t ES_UT_MakeCounterIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up CounterID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    return CFE_ResourceId_FromInteger(ArrayIdx + CFE_ES_COUNTID_BASE);
-}
-
-CFE_ResourceId_t ES_UT_MakePoolIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up PoolID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    return CFE_ResourceId_FromInteger(ArrayIdx + CFE_ES_POOLID_BASE);
-}
-
-CFE_ResourceId_t ES_UT_MakeCDSIdForIndex(uint32 ArrayIdx)
-{
-    /* UT hack - make up CDSID values in a manner similar to FSW.
-     * Real apps should never do this. */
-    return CFE_ResourceId_FromInteger(ArrayIdx + CFE_ES_CDSBLOCKID_BASE);
-}
-
-/*
- * A local stub that can serve as the user function for testing ES tasks
- */
-void ES_UT_TaskFunction(void)
-{
-    UT_DEFAULT_IMPL(ES_UT_TaskFunction);
-}
-
-/* Local function to test CFE_ES_SysLog_vsnprintf */
-void ES_UT_SysLog_snprintf(char *Buffer, size_t BufferSize, const char *SpecStringPtr, ...)
-{
-    va_list ap;
-
-    va_start(ap, SpecStringPtr);
-    CFE_ES_SysLog_vsnprintf(Buffer, BufferSize, SpecStringPtr, ap);
-    va_end(ap);
-}
-
-void ES_UT_FillBuffer(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
-{
-    char * PrintBuffer = UT_Hook_GetArgValueByName(Context, "PrintBuffer", char *);
-    uint32 Size        = *((uint32 *)UserObj);
-
-    memset(PrintBuffer, ' ', Size - 1);
-    PrintBuffer[Size - 1] = 0;
-}
-
-/*
- * Helper function to assemble basic bits of info into the "CFE_ES_ModuleLoadParams_t" struct
- */
-void ES_UT_SetupModuleLoadParams(CFE_ES_ModuleLoadParams_t *Params, const char *FileName, const char *EntryName)
-{
-    char Empty = 0;
-
-    if (FileName == NULL)
-    {
-        FileName = &Empty;
-    }
-
-    if (EntryName == NULL)
-    {
-        EntryName = &Empty;
-    }
-
-    strncpy(Params->FileName, FileName, sizeof(Params->FileName));
-    strncpy(Params->InitSymbolName, EntryName, sizeof(Params->InitSymbolName));
-}
-
-/*
- * Helper function to assemble basic bits of info into the "CFE_ES_AppStartParams_t" struct
- */
-void ES_UT_SetupAppStartParams(CFE_ES_AppStartParams_t *Params, const char *FileName, const char *EntryName,
-                               size_t StackSize, CFE_ES_TaskPriority_Atom_t Priority,
-                               CFE_ES_ExceptionAction_Enum_t ExceptionAction)
-{
-    ES_UT_SetupModuleLoadParams(&Params->BasicInfo, FileName, EntryName);
-    Params->MainTaskInfo.StackSize = StackSize;
-    Params->MainTaskInfo.Priority  = Priority;
-    Params->ExceptionAction        = ExceptionAction;
-}
-
-/*
- * Helper function to setup a single app ID in the given state, along with
- * a main task ID.  A pointer to the App and Task record is output so the
- * record can be modified
- */
-void ES_UT_SetupSingleAppId(CFE_ES_AppType_Enum_t AppType, CFE_ES_AppState_Enum_t AppState, const char *AppName,
-                            CFE_ES_AppRecord_t **OutAppRec, CFE_ES_TaskRecord_t **OutTaskRec)
-{
-    osal_id_t            UtOsalId = OS_OBJECT_ID_UNDEFINED;
-    CFE_ResourceId_t     UtTaskId;
-    CFE_ResourceId_t     UtAppId;
-    CFE_ES_AppRecord_t * LocalAppPtr;
-    CFE_ES_TaskRecord_t *LocalTaskPtr;
-
-    OS_TaskCreate(&UtOsalId, "UT", NULL, OSAL_TASK_STACK_ALLOCATE, 0, 0, 0);
-    UtTaskId                = CFE_RESOURCEID_UNWRAP(CFE_ES_TaskId_FromOSAL(UtOsalId));
-    UtAppId                 = CFE_ES_Global.LastAppId;
-    CFE_ES_Global.LastAppId = CFE_ResourceId_FromInteger(CFE_ResourceId_ToInteger(UtAppId) + 1);
-
-    LocalTaskPtr = CFE_ES_LocateTaskRecordByID(CFE_ES_TASKID_C(UtTaskId));
-    LocalAppPtr  = CFE_ES_LocateAppRecordByID(CFE_ES_APPID_C(UtAppId));
-    CFE_ES_TaskRecordSetUsed(LocalTaskPtr, UtTaskId);
-    CFE_ES_AppRecordSetUsed(LocalAppPtr, UtAppId);
-    LocalTaskPtr->AppId     = CFE_ES_AppRecordGetID(LocalAppPtr);
-    LocalAppPtr->MainTaskId = CFE_ES_TaskRecordGetID(LocalTaskPtr);
-    LocalAppPtr->AppState   = AppState;
-    LocalAppPtr->Type       = AppType;
-
-    if (AppName)
-    {
-        strncpy(LocalAppPtr->AppName, AppName, sizeof(LocalAppPtr->AppName) - 1);
-        LocalAppPtr->AppName[sizeof(LocalAppPtr->AppName) - 1] = 0;
-        strncpy(LocalTaskPtr->TaskName, AppName, sizeof(LocalTaskPtr->TaskName) - 1);
-        LocalTaskPtr->TaskName[sizeof(LocalTaskPtr->TaskName) - 1] = 0;
-    }
-
-    if (OutAppRec)
-    {
-        *OutAppRec = LocalAppPtr;
-    }
-    if (OutTaskRec)
-    {
-        *OutTaskRec = LocalTaskPtr;
-    }
-
-    if (AppType == CFE_ES_AppType_CORE)
-    {
-        ++CFE_ES_Global.RegisteredCoreApps;
-    }
-    if (AppType == CFE_ES_AppType_EXTERNAL)
-    {
-        ++CFE_ES_Global.RegisteredExternalApps;
-
-        OS_ModuleLoad(&UtOsalId, NULL, NULL, 0);
-        LocalAppPtr->LoadStatus.ModuleId = UtOsalId;
-    }
-    ++CFE_ES_Global.RegisteredTasks;
-}
-
-/*
- * Helper function to setup a child task ID associated with the given
- * app record.  A pointer to the Task record is output so the record
- * can be modified
- */
-void ES_UT_SetupChildTaskId(const CFE_ES_AppRecord_t *ParentApp, const char *TaskName, CFE_ES_TaskRecord_t **OutTaskRec)
-{
-    osal_id_t            UtOsalId = OS_OBJECT_ID_UNDEFINED;
-    CFE_ES_TaskId_t      UtTaskId;
-    CFE_ES_AppId_t       UtAppId;
-    CFE_ES_TaskRecord_t *LocalTaskPtr;
-
-    UtAppId = CFE_ES_AppRecordGetID(ParentApp);
-
-    OS_TaskCreate(&UtOsalId, "C", NULL, OSAL_TASK_STACK_ALLOCATE, 0, 0, 0);
-    UtTaskId = CFE_ES_TaskId_FromOSAL(UtOsalId);
-
-    LocalTaskPtr = CFE_ES_LocateTaskRecordByID(UtTaskId);
-    CFE_ES_TaskRecordSetUsed(LocalTaskPtr, CFE_RESOURCEID_UNWRAP(UtTaskId));
-    LocalTaskPtr->AppId = UtAppId;
-
-    if (TaskName)
-    {
-        strncpy(LocalTaskPtr->TaskName, TaskName, sizeof(LocalTaskPtr->TaskName) - 1);
-        LocalTaskPtr->TaskName[sizeof(LocalTaskPtr->TaskName) - 1] = 0;
-    }
-
-    if (OutTaskRec)
-    {
-        *OutTaskRec = LocalTaskPtr;
-    }
-
-    ++CFE_ES_Global.RegisteredTasks;
-}
-
-/*
- * Helper function to setup a single Lib ID.  A pointer to the Lib
- * record is output so the record can be modified
- */
-void ES_UT_SetupSingleLibId(const char *LibName, CFE_ES_LibRecord_t **OutLibRec)
-{
-    CFE_ResourceId_t    UtLibId;
-    CFE_ES_LibRecord_t *LocalLibPtr;
-
-    UtLibId                 = CFE_ES_Global.LastLibId;
-    CFE_ES_Global.LastLibId = CFE_ResourceId_FromInteger(CFE_ResourceId_ToInteger(UtLibId) + 1);
-
-    LocalLibPtr = CFE_ES_LocateLibRecordByID(CFE_ES_LIBID_C(UtLibId));
-    CFE_ES_LibRecordSetUsed(LocalLibPtr, UtLibId);
-
-    if (LibName)
-    {
-        strncpy(LocalLibPtr->LibName, LibName, sizeof(LocalLibPtr->LibName) - 1);
-        LocalLibPtr->LibName[sizeof(LocalLibPtr->LibName) - 1] = 0;
-    }
-
-    if (OutLibRec)
-    {
-        *OutLibRec = LocalLibPtr;
-    }
-
-    ++CFE_ES_Global.RegisteredLibs;
-}
-
-int32 ES_UT_PoolDirectRetrieve(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, CFE_ES_GenPoolBD_t **BdPtr)
-{
-    *BdPtr = (CFE_ES_GenPoolBD_t *)((void *)&UT_MemPoolDirectBuffer.Data[Offset]);
-    return CFE_SUCCESS;
-}
-
-int32 ES_UT_PoolDirectCommit(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, const CFE_ES_GenPoolBD_t *BdPtr)
-{
-    return CFE_SUCCESS;
-}
-
-int32 ES_UT_PoolIndirectRetrieve(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, CFE_ES_GenPoolBD_t **BdPtr)
-{
-    memcpy(&UT_MemPoolIndirectBuffer.BD, &UT_MemPoolIndirectBuffer.Data[Offset], sizeof(CFE_ES_GenPoolBD_t));
-    *BdPtr = &UT_MemPoolIndirectBuffer.BD;
-    return CFE_SUCCESS;
-}
-
-int32 ES_UT_PoolIndirectCommit(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, const CFE_ES_GenPoolBD_t *BdPtr)
-{
-    memcpy(&UT_MemPoolIndirectBuffer.Data[Offset], BdPtr, sizeof(CFE_ES_GenPoolBD_t));
-    return CFE_SUCCESS;
-}
-
-int32 ES_UT_CDSPoolRetrieve(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, CFE_ES_GenPoolBD_t **BdPtr)
-{
-    static CFE_ES_GenPoolBD_t BdBuf;
-
-    *BdPtr = &BdBuf;
-    return CFE_PSP_ReadFromCDS(&BdBuf, Offset, sizeof(BdBuf));
-}
-
-int32 ES_UT_CDSPoolCommit(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, const CFE_ES_GenPoolBD_t *BdPtr)
-{
-    return CFE_PSP_WriteToCDS(BdPtr, Offset, sizeof(*BdPtr));
-}
-
-/* Commit failure routine for pool coverage testing */
-int32 ES_UT_PoolCommitFail(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, const CFE_ES_GenPoolBD_t *BdPtr)
-{
-    return CFE_ES_CDS_ACCESS_ERROR;
-}
-
-/* Retrieve failure routine for pool coverage testing */
-int32 ES_UT_PoolRetrieveFail(CFE_ES_GenPoolRecord_t *PoolRecPtr, size_t Offset, CFE_ES_GenPoolBD_t **BdPtr)
-{
-    return CFE_ES_CDS_ACCESS_ERROR;
-}
-
-void ES_UT_SetupMemPoolId(CFE_ES_MemPoolRecord_t **OutPoolRecPtr)
-{
-    CFE_ResourceId_t        UtPoolID;
-    CFE_ES_MemPoolRecord_t *LocalPoolRecPtr;
-
-    UtPoolID                    = CFE_ES_Global.LastMemPoolId;
-    CFE_ES_Global.LastMemPoolId = CFE_ResourceId_FromInteger(CFE_ResourceId_ToInteger(UtPoolID) + 1);
-
-    LocalPoolRecPtr = CFE_ES_LocateMemPoolRecordByID(CFE_ES_MEMHANDLE_C(UtPoolID));
-
-    /* in order to validate the size must be nonzero */
-    LocalPoolRecPtr->Pool.PoolTotalSize        = sizeof(UT_MemPoolDirectBuffer.Data);
-    LocalPoolRecPtr->Pool.PoolMaxOffset        = sizeof(UT_MemPoolDirectBuffer.Data);
-    LocalPoolRecPtr->Pool.Buckets[0].BlockSize = 16;
-    LocalPoolRecPtr->Pool.NumBuckets           = 1;
-    LocalPoolRecPtr->Pool.Retrieve             = ES_UT_PoolDirectRetrieve;
-    LocalPoolRecPtr->Pool.Commit               = ES_UT_PoolDirectCommit;
-    LocalPoolRecPtr->BaseAddr                  = (cpuaddr)UT_MemPoolDirectBuffer.Data;
-    OS_MutSemCreate(&LocalPoolRecPtr->MutexId, NULL, 0);
-
-    CFE_ES_MemPoolRecordSetUsed(LocalPoolRecPtr, UtPoolID);
-
-    if (OutPoolRecPtr)
-    {
-        *OutPoolRecPtr = LocalPoolRecPtr;
-    }
-}
-
-void ES_UT_SetupCDSGlobal(uint32 CDS_Size)
-{
-    CFE_ES_CDS_Instance_t *CDS = &CFE_ES_Global.CDSVars;
-
-    UT_SetCDSSize(CDS_Size);
-
-    if (CDS_Size > CDS_RESERVED_MIN_SIZE)
-    {
-        OS_MutSemCreate(&CDS->GenMutex, "UT", 0);
-        CDS->TotalSize = CDS_Size;
-        CDS->DataSize  = CDS->TotalSize;
-        CDS->DataSize -= CDS_RESERVED_MIN_SIZE;
-
-        CFE_ES_InitCDSSignatures();
-        CFE_ES_CreateCDSPool(CDS->DataSize, CDS_POOL_OFFSET);
-        CFE_ES_InitCDSRegistry();
-
-        CFE_ES_Global.CDSIsAvailable = true;
-    }
-}
-
-void ES_UT_SetupSingleCDSRegistry(const char *CDSName, size_t BlockSize, bool IsTable, CFE_ES_CDS_RegRec_t **OutRegRec)
-{
-    CFE_ES_CDS_RegRec_t *LocalRegRecPtr;
-    CFE_ResourceId_t     UtCDSID;
-    CFE_ES_GenPoolBD_t   LocalBD;
-    size_t               UT_CDS_BufferSize;
-
-    /* first time this is done, set up the global */
-    if (!CFE_ES_Global.CDSIsAvailable)
-    {
-        UT_GetDataBuffer(UT_KEY(CFE_PSP_GetCDSSize), NULL, &UT_CDS_BufferSize, NULL);
-        if (UT_CDS_BufferSize > (2 * CFE_ES_CDS_SIGNATURE_LEN))
-        {
-            /* Use the CDS buffer from ut_support.c if it was configured */
-            CFE_ES_Global.CDSVars.Pool.PoolMaxOffset = UT_CDS_BufferSize - CFE_ES_CDS_SIGNATURE_LEN;
-            CFE_ES_Global.CDSVars.Pool.Retrieve      = ES_UT_CDSPoolRetrieve;
-            CFE_ES_Global.CDSVars.Pool.Commit        = ES_UT_CDSPoolCommit;
-        }
-        else
-        {
-            CFE_ES_Global.CDSVars.Pool.PoolMaxOffset = sizeof(UT_MemPoolIndirectBuffer.Data);
-            CFE_ES_Global.CDSVars.Pool.Retrieve      = ES_UT_PoolIndirectRetrieve;
-            CFE_ES_Global.CDSVars.Pool.Commit        = ES_UT_PoolIndirectCommit;
-        }
-
-        CFE_ES_Global.CDSVars.Pool.Buckets[0].BlockSize = ES_UT_CDS_BLOCK_SIZE;
-        CFE_ES_Global.CDSVars.Pool.NumBuckets           = 1;
-        CFE_ES_Global.CDSVars.Pool.TailPosition         = CFE_ES_CDS_SIGNATURE_LEN;
-        CFE_ES_Global.CDSVars.Pool.PoolTotalSize =
-            CFE_ES_Global.CDSVars.Pool.PoolMaxOffset - CFE_ES_Global.CDSVars.Pool.TailPosition;
-
-        CFE_ES_Global.CDSIsAvailable = true;
-    }
-
-    UtCDSID                              = CFE_ES_Global.CDSVars.LastCDSBlockId;
-    CFE_ES_Global.CDSVars.LastCDSBlockId = CFE_ResourceId_FromInteger(CFE_ResourceId_ToInteger(UtCDSID) + 1);
-
-    LocalRegRecPtr = CFE_ES_LocateCDSBlockRecordByID(CFE_ES_CDSHANDLE_C(UtCDSID));
-    if (CDSName != NULL)
-    {
-        strncpy(LocalRegRecPtr->Name, CDSName, sizeof(LocalRegRecPtr->Name) - 1);
-        LocalRegRecPtr->Name[sizeof(LocalRegRecPtr->Name) - 1] = 0;
-    }
-    else
-    {
-        LocalRegRecPtr->Name[0] = 0;
-    }
-
-    LocalRegRecPtr->Table       = IsTable;
-    LocalRegRecPtr->BlockOffset = CFE_ES_Global.CDSVars.Pool.TailPosition + sizeof(LocalBD);
-    LocalRegRecPtr->BlockSize   = BlockSize;
-
-    LocalBD.CheckBits  = CFE_ES_CHECK_PATTERN;
-    LocalBD.Allocated  = CFE_ES_MEMORY_ALLOCATED + 1;
-    LocalBD.ActualSize = BlockSize;
-    LocalBD.NextOffset = 0;
-    CFE_ES_Global.CDSVars.Pool.Commit(&CFE_ES_Global.CDSVars.Pool, CFE_ES_Global.CDSVars.Pool.TailPosition, &LocalBD);
-
-    CFE_ES_Global.CDSVars.Pool.TailPosition = LocalRegRecPtr->BlockOffset + LocalRegRecPtr->BlockSize;
-
-    CFE_ES_CDSBlockRecordSetUsed(LocalRegRecPtr, UtCDSID);
-
-    if (OutRegRec)
-    {
-        *OutRegRec = LocalRegRecPtr;
-    }
-}
-
-int32 ES_UT_SetupOSCleanupHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context)
-{
-    osal_id_t ObjList[8];
-
-    /* On the first call, Use the stub functions to generate one object of
-     * each type
-     */
-    if (CallCount == 0)
-    {
-        /* Initialize to avoid static analysis warnings */
-        memset(ObjList, 0, sizeof(ObjList));
-
-        OS_TaskCreate(&ObjList[0], NULL, NULL, OSAL_TASK_STACK_ALLOCATE, 0, 0, 0);
-        OS_QueueCreate(&ObjList[1], NULL, 0, 0, 0);
-        OS_MutSemCreate(&ObjList[2], NULL, 0);
-        OS_BinSemCreate(&ObjList[3], NULL, 0, 0);
-        OS_CountSemCreate(&ObjList[4], NULL, 0, 0);
-        OS_TimerCreate(&ObjList[5], NULL, NULL, NULL);
-        OS_OpenCreate(&ObjList[6], NULL, 0, 0);
-        OS_ModuleLoad(&ObjList[7], NULL, NULL, 0);
-
-        UT_SetDataBuffer((UT_EntryKey_t)&OS_ForEachObject, ObjList, sizeof(ObjList), true);
-    }
-
-    return StubRetcode;
-}
-
-static void ES_UT_SetupForOSCleanup(void)
-{
-    UT_SetHookFunction(UT_KEY(OS_ForEachObject), ES_UT_SetupOSCleanupHook, NULL);
-}
-
-typedef struct
-{
-    uint32 AppType;
-    uint32 AppState;
-} ES_UT_SetAppStateHook_t;
-
-static int32 ES_UT_SetAppStateHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context)
-{
-    ES_UT_SetAppStateHook_t *StateHook = UserObj;
-    uint32                   i;
-    CFE_ES_AppRecord_t *     AppRecPtr;
-
-    AppRecPtr = CFE_ES_Global.AppTable;
-    for (i = 0; i < CFE_PLATFORM_ES_MAX_APPLICATIONS; ++i)
-    {
-        if (CFE_ES_AppRecordIsUsed(AppRecPtr))
-        {
-            /* If no filter object supplied, set all apps to RUNNING */
-            if (StateHook == NULL)
-            {
-                AppRecPtr->AppState = CFE_ES_AppState_RUNNING;
-            }
-            else if (StateHook->AppType == 0 || AppRecPtr->Type == StateHook->AppType)
-            {
-                AppRecPtr->AppState = StateHook->AppState;
-            }
-        }
-        ++AppRecPtr;
-    }
-
-    return StubRetcode;
-}
 
 void UtTest_Setup(void)
 {
@@ -638,36 +69,14 @@ void UtTest_Setup(void)
     UT_ADD_TEST(TestStatusToString);
 }
 
-/*
-** Reset variable values prior to a test
-*/
-void ES_ResetUnitTest(void)
-{
-    UT_InitData();
-
-    memset(&CFE_ES_Global, 0, sizeof(CFE_ES_Global));
-
-    /*
-    ** Initialize the Last Id
-    */
-    CFE_ES_Global.LastAppId              = CFE_ResourceId_FromInteger(CFE_ES_APPID_BASE);
-    CFE_ES_Global.LastLibId              = CFE_ResourceId_FromInteger(CFE_ES_LIBID_BASE);
-    CFE_ES_Global.LastCounterId          = CFE_ResourceId_FromInteger(CFE_ES_COUNTID_BASE);
-    CFE_ES_Global.LastMemPoolId          = CFE_ResourceId_FromInteger(CFE_ES_POOLID_BASE);
-    CFE_ES_Global.CDSVars.LastCDSBlockId = CFE_ResourceId_FromInteger(CFE_ES_CDSBLOCKID_BASE);
-
-    /*
-     * (Re-)Initialize the reset data pointer
-     * This was formerly a separate global, but now part of CFE_ES_Global.
-     *
-     * Some unit tests assume/rely on it preserving its value across tests,
-     * so it must be re-initialized here every time CFE_ES_Global is reset.
-     */
-    CFE_ES_Global.ResetDataPtr = ES_UT_PersistentResetData;
-} /* end ES_ResetUnitTest() */
-
 void TestInit(void)
 {
+    size_t                  SizeValue;
+    CFE_Config_ArrayValue_t UTAV = { 1, &SizeValue };
+
+    SizeValue = 1;
+    UT_SetHandlerFunction(UT_KEY(CFE_Config_GetArrayValue), UT_ArrayConfigHandler, &UTAV);
+
     UtPrintf("Begin Test Init");
 
     UT_SetCDSSize(128 * 1024);
@@ -700,9 +109,9 @@ void TestStartupErrorPaths(void)
     uint32                  PanicStatus;
     uint32                  ResetType;
     OS_statvfs_t            StatBuf;
-    CFE_ES_TaskRecord_t *   TaskRecPtr;
-    CFE_ES_AppRecord_t *    AppRecPtr;
-    void *                  TempBuff;
+    CFE_ES_TaskRecord_t    *TaskRecPtr;
+    CFE_ES_AppRecord_t     *AppRecPtr;
+    void                   *TempBuff;
 
     UtPrintf("Begin Test Startup Error Paths");
 
@@ -964,37 +373,38 @@ void TestStartupErrorPaths(void)
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_RECORD_USED]);
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_EARLYINIT]);
 
-    /* Test reading the object table where an error occurs when
-     * creating a core app
-     */
+    /*
+    ** Test successful object creation - nominal case
+    */
     ES_ResetUnitTest();
-    UT_SetDefaultReturnValue(UT_KEY(OS_TaskCreate), OS_ERROR);
-    UT_SetDefaultReturnValue(UT_KEY(OS_BinSemCreate), OS_ERROR);
+    CFE_ES_CreateObjects();
+    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_FINISHED_ES_CREATE]);
+
+    /*
+    ** Test EarlyInit failure
+    */
+
+    ES_ResetUnitTest();
+    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_EarlyInit), 1, -1);
     UT_SetHookFunction(UT_KEY(OS_TaskCreate), ES_UT_SetAppStateHook, NULL);
     CFE_ES_CreateObjects();
+    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_CORE_APP_EARLYINIT]);
+
+    /*
+    ** Test no free app slots
+    */
+    ES_ResetUnitTest();
+    UT_SetDefaultReturnValue(UT_KEY(CFE_ResourceId_FindNext), OS_ERROR);
+    CFE_ES_CreateObjects();
+    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_NO_FREE_CORE_APP_SLOTS]);
+
+    /*
+    ** Test OS_TaskCreate failure
+    */
+    ES_ResetUnitTest();
+    UT_SetDefaultReturnValue(UT_KEY(OS_TaskCreate), OS_ERROR);
+    CFE_ES_CreateObjects();
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_CORE_APP_CREATE]);
-
-    /* Test reading the object table where all app slots are taken */
-    ES_ResetUnitTest();
-
-    UT_SetDefaultReturnValue(UT_KEY(CFE_ResourceId_FindNext), OS_ERROR);
-    CFE_ES_CreateObjects();
-    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_NO_FREE_CORE_APP_SLOTS]);
-
-    /* Test reading the object table with a NULL function pointer */
-    ES_ResetUnitTest();
-    UT_SetDefaultReturnValue(UT_KEY(CFE_ResourceId_FindNext), OS_ERROR);
-    CFE_ES_ObjectTable[1].ObjectType = CFE_ES_FUNCTION_CALL;
-    CFE_ES_CreateObjects();
-    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_NO_FREE_CORE_APP_SLOTS]);
-    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_FUNCTION_POINTER]);
-
-    /* Test reading the object table with unknown object type */
-    ES_ResetUnitTest();
-    UT_SetDefaultReturnValue(UT_KEY(CFE_ResourceId_FindNext), OS_ERROR);
-    CFE_ES_ObjectTable[CFE_PLATFORM_ES_OBJECT_TABLE_SIZE - 1].ObjectType = -1;
-    CFE_ES_CreateObjects();
-    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_NO_FREE_CORE_APP_SLOTS]);
 
     /* Test response to an invalid startup type */
     ES_ResetUnitTest();
@@ -1068,7 +478,7 @@ static void ES_UT_UnusedAppTask(void *UserObj, UT_EntryKey_t FuncKey, const UT_S
 {
     CFE_ES_TaskId_t      TaskId = *((CFE_ES_TaskId_t *)UserObj);
     CFE_ES_TaskRecord_t *UtTaskRecPtr;
-    CFE_ES_AppRecord_t * UtAppRecPtr;
+    CFE_ES_AppRecord_t  *UtAppRecPtr;
 
     UtTaskRecPtr = CFE_ES_LocateTaskRecordByID(TaskId);
     UtAppRecPtr  = CFE_ES_LocateAppRecordByID(UtTaskRecPtr->AppId);
@@ -1082,7 +492,7 @@ static void ES_UT_UsedAppTask(void *UserObj, UT_EntryKey_t FuncKey, const UT_Stu
 {
     CFE_ES_TaskId_t      TaskId = *((CFE_ES_TaskId_t *)UserObj);
     CFE_ES_TaskRecord_t *UtTaskRecPtr;
-    CFE_ES_AppRecord_t * UtAppRecPtr;
+    CFE_ES_AppRecord_t  *UtAppRecPtr;
 
     UtTaskRecPtr = CFE_ES_LocateTaskRecordByID(TaskId);
     UtAppRecPtr  = CFE_ES_LocateAppRecordByID(UtTaskRecPtr->AppId);
@@ -1100,8 +510,8 @@ static void ES_UT_SetPerfIdle(void *UserObj, UT_EntryKey_t FuncKey, const UT_Stu
 static void ES_UT_ForEachObjectIncrease(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
     OS_ArgCallback_t callback_ptr = UT_Hook_GetArgValueByName(Context, "callback_ptr", OS_ArgCallback_t);
-    void *           callback_arg = UT_Hook_GetArgValueByName(Context, "callback_arg", void *);
-    int *            count        = (int *)UserObj;
+    void            *callback_arg = UT_Hook_GetArgValueByName(Context, "callback_arg", void *);
+    int             *count        = (int *)UserObj;
     int              i;
     osal_id_t        id = OS_OBJECT_ID_UNDEFINED;
 
@@ -1117,7 +527,7 @@ static void ES_UT_ForEachObjectIncrease(void *UserObj, UT_EntryKey_t FuncKey, co
 static void ES_UT_ForEachObjectFail(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
     OS_ArgCallback_t callback_ptr = UT_Hook_GetArgValueByName(Context, "callback_ptr", OS_ArgCallback_t);
-    void *           callback_arg = UT_Hook_GetArgValueByName(Context, "callback_arg", void *);
+    void            *callback_arg = UT_Hook_GetArgValueByName(Context, "callback_arg", void *);
     osal_id_t        id           = OS_OBJECT_ID_UNDEFINED;
 
     OS_OpenCreate(&id, NULL, 0, 0);
@@ -1135,13 +545,13 @@ static void ES_UT_Config_IterateAll(void *UserObj, UT_EntryKey_t FuncKey, const 
 
 void TestApps(void)
 {
-    int                     NumBytes;
+    size_t                  NumBytes;
     CFE_ES_AppInfo_t        AppInfo;
     CFE_ES_AppId_t          AppId;
     CFE_ES_TaskId_t         TaskId;
-    CFE_ES_TaskRecord_t *   UtTaskRecPtr;
-    CFE_ES_AppRecord_t *    UtAppRecPtr;
-    CFE_ES_AppRecord_t *    UtAppRecPtr1;
+    CFE_ES_TaskRecord_t    *UtTaskRecPtr;
+    CFE_ES_AppRecord_t     *UtAppRecPtr;
+    CFE_ES_AppRecord_t     *UtAppRecPtr1;
     CFE_ES_MemPoolRecord_t *UtPoolRecPtr;
     char                    NameBuffer[OS_MAX_API_NAME + 5];
     CFE_ES_AppStartParams_t StartParams;
@@ -1161,6 +571,19 @@ void TestApps(void)
             sizeof(StartupScript) - 1);
     StartupScript[sizeof(StartupScript) - 1] = '\0';
     NumBytes                                 = strlen(StartupScript);
+    UT_SetReadBuffer(StartupScript, NumBytes);
+    CFE_ES_StartApplications(CFE_PSP_RST_TYPE_PROCESSOR, "ut_startup");
+    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_FILE_LINE_TOO_LONG]);
+    CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_ES_APP_STARTUP_OPEN]);
+
+    /* Test starting an application where the startup script exactly fills the line buffer */
+    ES_ResetUnitTest();
+    memset(StartupScript, 'A', 128);
+    StartupScript[128] = ';';
+    StartupScript[129] = ' ';
+    StartupScript[130] = '!';
+    StartupScript[131] = '\0';
+    NumBytes           = strlen(StartupScript);
     UT_SetReadBuffer(StartupScript, NumBytes);
     CFE_ES_StartApplications(CFE_PSP_RST_TYPE_PROCESSOR, "ut_startup");
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_FILE_LINE_TOO_LONG]);
@@ -1224,8 +647,8 @@ void TestApps(void)
     /* Test parsing the startup script with an unknown entry type */
     ES_ResetUnitTest();
     {
-        const char *TokenList[] = {"UNKNOWN", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "0", "0", "0x0",
-                                   "1"};
+        const char *TokenList[] = { "UNKNOWN", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "0", "0", "0x0",
+                                    "1" };
         UtAssert_INT32_EQ(CFE_ES_ParseFileEntry(TokenList, 8), CFE_ES_ERR_APP_CREATE);
 
         /* Test parsing the startup script with an invalid file name */
@@ -1306,6 +729,18 @@ void TestApps(void)
     UtAssert_INT32_EQ(CFE_ES_AppCreate(&AppId, "AppName", &StartParams), CFE_STATUS_EXTERNAL_RESOURCE_FAIL);
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_CANNOT_FIND_SYMBOL]);
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_MODULE_UNLOAD_FAILED]);
+
+    /* Test application loading and creation where the entry point symbol CAN
+     * be found but the module unload fails */
+    ES_ResetUnitTest();
+    // UT_SetDeferredRetcode(UT_KEY(OS_ObjectIdDefined), 0, 1);
+    // UT_SetDeferredRetcode(UT_KEY(OS_ModuleUnload), 0, OS_ERROR);
+    UT_SetHookFunction(UT_KEY(OS_TaskCreate), (UT_HookFunc_t)ES_UT_TaskCreate_Hook, NULL);
+    UT_SetHookFunction(UT_KEY(OS_ModuleUnload), (UT_HookFunc_t)ES_UT_ModuleUnload_Hook, NULL);
+    ES_UT_SetupAppStartParams(&StartParams, "ut/filename.x", "EntryPoint", 170, 8192, 1);
+    UtAssert_INT32_EQ(CFE_ES_AppCreate(&AppId, "AppName", &StartParams), CFE_STATUS_EXTERNAL_RESOURCE_FAIL);
+    UT_SetHookFunction(UT_KEY(OS_TaskCreate), NULL, NULL);
+    UT_SetHookFunction(UT_KEY(OS_ModuleUnload), NULL, NULL);
 
     /*
      * Set up a situation where attempting to get appID by context,
@@ -1623,6 +1058,13 @@ void TestApps(void)
     AppId = CFE_ES_AppRecordGetID(UtAppRecPtr);
     UtAssert_INT32_EQ(CFE_ES_CleanUpApp(AppId), CFE_ES_APP_CLEANUP_ERR);
 
+    /*
+    ** Test CleanUpApp with a NULL entry in the module table
+    */
+    ES_ResetUnitTest();
+    ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_RUNNING, NULL, &UtAppRecPtr, NULL);
+    AppId = CFE_ES_AppRecordGetID(UtAppRecPtr);
+
     /* Test cleaning up the OS resources for a task with a failure
      *  deleting mutexes
      */
@@ -1741,8 +1183,8 @@ void TestApps(void)
      */
     ES_ResetUnitTest();
     {
-        const char *TokenList[] = {"CFE_APP", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "0", "0", "0x0",
-                                   "0"};
+        const char *TokenList[] = { "CFE_APP", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "0", "0", "0x0",
+                                    "0" };
         CFE_UtAssert_SUCCESS(CFE_ES_ParseFileEntry(TokenList, 8));
     }
 
@@ -1751,8 +1193,8 @@ void TestApps(void)
      */
     ES_ResetUnitTest();
     {
-        const char *TokenList[] = {"CFE_APP", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "999", "0", "0x0",
-                                   "0"};
+        const char *TokenList[] = { "CFE_APP", "/cf/apps/tst_lib.bundle", "TST_LIB_Init", "TST_LIB", "999", "0", "0x0",
+                                    "0" };
         CFE_UtAssert_SUCCESS(CFE_ES_ParseFileEntry(TokenList, 8));
     }
 
@@ -1811,7 +1253,7 @@ void TestApps(void)
     ES_UT_SetupMemPoolId(&UtPoolRecPtr);
     UtPoolRecPtr->OwnerAppID = CFE_ES_AppRecordGetID(UtAppRecPtr1);
     ES_UT_SetupChildTaskId(UtAppRecPtr, NULL, &UtTaskRecPtr);
-    AppId = CFE_ES_AppRecordGetID(UtAppRecPtr);
+    AppId                   = CFE_ES_AppRecordGetID(UtAppRecPtr);
     /* Set MainTask to Child task's ID. Cleanup code will swap the order. */
     UtAppRecPtr->MainTaskId = UtTaskRecPtr->TaskId;
     CFE_UtAssert_SUCCESS(CFE_ES_CleanUpApp(AppId));
@@ -1940,7 +1382,7 @@ void TestResourceID(void)
 
 void TestLibs(void)
 {
-    CFE_ES_LibRecord_t *      UtLibRecPtr;
+    CFE_ES_LibRecord_t       *UtLibRecPtr;
     char                      LongLibraryName[sizeof(UtLibRecPtr->LibName) + 1];
     CFE_ES_LibId_t            Id;
     CFE_ES_ModuleLoadParams_t LoadParams;
@@ -2063,7 +1505,7 @@ void TestLibs(void)
 
 void TestERLog(void)
 {
-    void *                           LocalBuffer;
+    void                            *LocalBuffer;
     size_t                           LocalBufSize;
     CFE_ES_BackgroundLogDumpGlobal_t State;
 
@@ -2079,7 +1521,8 @@ void TestERLog(void)
     UtAssert_UINT32_EQ(CFE_ES_Global.ResetDataPtr->ERLogIndex, 1);
     UtAssert_STRINGBUF_EQ(CFE_ES_Global.ResetDataPtr->ERLog[0].BaseInfo.Description,
                           sizeof(CFE_ES_Global.ResetDataPtr->ERLog[0].BaseInfo.Description),
-                          "No Description String Given.", SIZE_MAX);
+                          "No Description String Given.",
+                          SIZE_MAX);
 
     /* Test rollover log index,
      * null description,
@@ -2091,7 +1534,8 @@ void TestERLog(void)
     UtAssert_UINT32_EQ(CFE_ES_Global.ResetDataPtr->ERLogIndex, 0);
     UtAssert_STRINGBUF_EQ(CFE_ES_Global.ResetDataPtr->ERLog[0].BaseInfo.Description,
                           sizeof(CFE_ES_Global.ResetDataPtr->ERLog[0].BaseInfo.Description),
-                          "No Description String Given.", SIZE_MAX);
+                          "No Description String Given.",
+                          SIZE_MAX);
 
     /* Test non-rolling over log entry,
      * null description,
@@ -2167,7 +1611,8 @@ void TestGenericPool(void)
          * These are intentionally in a mixed order
          * so that the implementation will sort them.
          */
-        16, 56, 60, 40, 44, 48, 64, 128, 20, 24, 28, 12, 52, 32, 4, 8, 36};
+        16, 56, 60, 40, 44, 48, 64, 128, 20, 24, 28, 12, 52, 32, 4, 8, 36
+    };
     uint16              i;
     uint32              ExpectedCount;
     CFE_ES_GenPoolBD_t *BdPtr;
@@ -2177,15 +1622,26 @@ void TestGenericPool(void)
     /* Test Attempt to create pool with bad alignment / non power of 2 - should reject. */
     memset(&UT_MemPoolDirectBuffer, 0xee, sizeof(UT_MemPoolDirectBuffer));
     OffsetEnd = sizeof(UT_MemPoolDirectBuffer.Data);
-    UtAssert_INT32_EQ(CFE_ES_GenPoolInitialize(&Pool1, 0, OffsetEnd, 42, CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
-                                               UT_POOL_BLOCK_SIZES, ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit),
+    UtAssert_INT32_EQ(CFE_ES_GenPoolInitialize(&Pool1,
+                                               0,
+                                               OffsetEnd,
+                                               42,
+                                               CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                               UT_POOL_BLOCK_SIZES,
+                                               ES_UT_PoolDirectRetrieve,
+                                               ES_UT_PoolDirectCommit),
                       CFE_ES_BAD_ARGUMENT);
 
     /* Test successfully creating direct access pool, with alignment, no mutex */
     memset(&UT_MemPoolDirectBuffer, 0xee, sizeof(UT_MemPoolDirectBuffer));
     OffsetEnd = sizeof(UT_MemPoolDirectBuffer.Data);
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, OffsetEnd, 32, CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
-                                                  UT_POOL_BLOCK_SIZES, ES_UT_PoolDirectRetrieve,
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  OffsetEnd,
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
                                                   ES_UT_PoolDirectCommit));
 
     /* Allocate buffers until no space left */
@@ -2244,8 +1700,13 @@ void TestGenericPool(void)
     CFE_UtAssert_SUCCESS(CFE_ES_GenPoolPutBlock(&Pool1, &BlockSize, Offset2));
 
     /* Now wipe the pool management structure, and attempt to rebuild it. */
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool2, 0, OffsetEnd, 32, CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
-                                                  UT_POOL_BLOCK_SIZES, ES_UT_PoolDirectRetrieve,
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool2,
+                                                  0,
+                                                  OffsetEnd,
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
                                                   ES_UT_PoolDirectCommit));
 
     CFE_UtAssert_SUCCESS(CFE_ES_GenPoolRebuild(&Pool2));
@@ -2278,8 +1739,13 @@ void TestGenericPool(void)
     /* Test successfully creating indirect memory pool, no alignment, with mutex */
     memset(&UT_MemPoolIndirectBuffer, 0xee, sizeof(UT_MemPoolIndirectBuffer));
     OffsetEnd = sizeof(UT_MemPoolIndirectBuffer.Data);
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool2, 2, OffsetEnd - 2, 0, CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
-                                                  UT_POOL_BLOCK_SIZES, ES_UT_PoolIndirectRetrieve,
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool2,
+                                                  2,
+                                                  OffsetEnd - 2,
+                                                  0,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolIndirectRetrieve,
                                                   ES_UT_PoolIndirectCommit));
 
     /* Do Series of allocations - confirm that the implementation is
@@ -2328,10 +1794,16 @@ void TestGenericPool(void)
     ES_ResetUnitTest();
     memset(&UT_MemPoolDirectBuffer, 0xee, sizeof(UT_MemPoolDirectBuffer));
     /* Calculate exact (predicted) pool consumption per block */
-    OffsetEnd = (sizeof(CFE_ES_GenPoolBD_t) + 31) & 0xFFF0;
+    OffsetEnd  = (sizeof(CFE_ES_GenPoolBD_t) + 31) & 0xFFF0;
     OffsetEnd *= 2; /* make enough for 2 */
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, OffsetEnd, 16, 1, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  OffsetEnd,
+                                                  16,
+                                                  1,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
 
     /*
      * This should be exactly enough for 2 allocations.
@@ -2372,9 +1844,14 @@ void TestGenericPool(void)
 
     /* Recycle pool bad firstoffset, note creating new will still pass */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolPutBlock(&Pool1, &BlockSize, Offset1));
     Pool1.Buckets[0].FirstOffset = 0;
@@ -2382,9 +1859,14 @@ void TestGenericPool(void)
 
     /* Recycle pool buf with bad allocation info */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolPutBlock(&Pool1, &BlockSize, Offset1));
     CFE_UtAssert_SETUP(ES_UT_PoolDirectRetrieve(&Pool1, Offset1 - CFE_ES_GENERIC_POOL_DESCRIPTOR_SIZE, &BdPtr));
@@ -2393,18 +1875,28 @@ void TestGenericPool(void)
 
     /* Retrieve failures, need to manually set up buffer for recycle */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolRetrieveFail, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolRetrieveFail,
+                                                  ES_UT_PoolDirectCommit));
     Pool1.Buckets[0].FirstOffset  = 2;
     Pool1.Buckets[0].ReleaseCount = Pool1.Buckets[0].RecycleCount + 1;
     UtAssert_INT32_EQ(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize), CFE_ES_CDS_ACCESS_ERROR);
 
     /* Commit failures */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolCommitFail));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolCommitFail));
     Pool1.Buckets[0].FirstOffset  = CFE_ES_GENERIC_POOL_DESCRIPTOR_SIZE;
     Pool1.Buckets[0].ReleaseCount = Pool1.Buckets[0].RecycleCount + 1;
     CFE_UtAssert_SETUP(ES_UT_PoolDirectRetrieve(&Pool1, 0, &BdPtr));
@@ -2417,9 +1909,14 @@ void TestGenericPool(void)
 
     /* Branch coverage of error cases for getting block sizes */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize));
     CFE_UtAssert_SETUP(ES_UT_PoolDirectRetrieve(&Pool1, Offset1 - CFE_ES_GENERIC_POOL_DESCRIPTOR_SIZE, &BdPtr));
 
@@ -2433,9 +1930,14 @@ void TestGenericPool(void)
 
     /* Put pool block with bad allocation info */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
     CFE_UtAssert_SETUP(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize));
     CFE_UtAssert_SETUP(ES_UT_PoolDirectRetrieve(&Pool1, Offset1 - CFE_ES_GENERIC_POOL_DESCRIPTOR_SIZE, &BdPtr));
     BdPtr->CheckBits = ~CFE_ES_CHECK_PATTERN;
@@ -2446,17 +1948,31 @@ void TestGenericPool(void)
 
     /* Rebuild generic pool actual size error cases */
     ES_ResetUnitTest();
-    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1, 0, sizeof(UT_MemPoolIndirectBuffer.Data), 32,
-                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS, UT_POOL_BLOCK_SIZES,
-                                                  ES_UT_PoolDirectRetrieve, ES_UT_PoolDirectCommit));
+    CFE_UtAssert_SUCCESS(CFE_ES_GenPoolInitialize(&Pool1,
+                                                  0,
+                                                  sizeof(UT_MemPoolIndirectBuffer.Data),
+                                                  32,
+                                                  CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                                  UT_POOL_BLOCK_SIZES,
+                                                  ES_UT_PoolDirectRetrieve,
+                                                  ES_UT_PoolDirectCommit));
     /* Create an entry */
     CFE_UtAssert_SETUP(CFE_ES_GenPoolGetBlock(&Pool1, &Offset1, Pool1.Buckets[0].BlockSize));
     CFE_UtAssert_SETUP(ES_UT_PoolDirectRetrieve(&Pool1, Offset1 - CFE_ES_GENERIC_POOL_DESCRIPTOR_SIZE, &BdPtr));
     /* Corrupt the entry */
-    BdPtr->ActualSize = Pool1.Buckets[0].BlockSize + 1;
+    BdPtr->ActualSize  = Pool1.Buckets[0].BlockSize + 1;
     /* Reset the structure so it will rebuild */
     Pool1.TailPosition = 0;
     CFE_UtAssert_SUCCESS(CFE_ES_GenPoolRebuild(&Pool1));
+
+    /* Branch coverage for no buffer in pool */
+    ES_ResetUnitTest();
+    UtAssert_INT32_EQ(CFE_ES_GenPoolCreatePoolBlock(&Pool1, 0, Pool1.Buckets[0].BlockSize, &Offset1),
+                      CFE_ES_BUFFER_NOT_IN_POOL);
+
+    ES_ResetUnitTest();
+    UtAssert_INT32_EQ(CFE_ES_GenPoolRecyclePoolBlock(&Pool1, 0, Pool1.Buckets[0].BlockSize, &Offset1),
+                      CFE_ES_BUFFER_NOT_IN_POOL);
 }
 
 void TestTask(void)
@@ -2488,10 +2004,10 @@ void TestTask(void)
         CFE_ES_DumpCDSRegistryCmd_t  DumpCDSRegistryCmd;
         CFE_ES_QueryAllTasksCmd_t    QueryAllTasksCmd;
     } CmdBuf;
-    CFE_ES_AppRecord_t *    UtAppRecPtr;
-    CFE_ES_AppRecord_t *    UtAppRecPtr1;
-    CFE_ES_TaskRecord_t *   UtTaskRecPtr;
-    CFE_ES_CDS_RegRec_t *   UtCDSRegRecPtr;
+    CFE_ES_AppRecord_t     *UtAppRecPtr;
+    CFE_ES_AppRecord_t     *UtAppRecPtr1;
+    CFE_ES_TaskRecord_t    *UtTaskRecPtr;
+    CFE_ES_CDS_RegRec_t    *UtCDSRegRecPtr;
     CFE_ES_MemPoolRecord_t *UtPoolRecPtr;
     CFE_SB_MsgId_t          MsgId = CFE_SB_INVALID_MSG_ID;
     CFE_ES_TaskId_t         TaskId;
@@ -2589,23 +2105,25 @@ void TestTask(void)
 
     /* Test a successful HK request */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.SendHkCmd), UT_TPID_CFE_ES_SEND_HK);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.SendHkCmd), UT_TPID_CFE_ES_SEND_HK);
     UtAssert_NONZERO(CFE_ES_MEMOFFSET_TO_SIZET(CFE_ES_Global.TaskData.HkPacket.Payload.HeapBytesFree));
 
     /* Test the HK request with a get heap failure */
     ES_ResetUnitTest();
     UT_SetDeferredRetcode(UT_KEY(OS_HeapGetInfo), 1, -1);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.SendHkCmd), UT_TPID_CFE_ES_SEND_HK);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.SendHkCmd), UT_TPID_CFE_ES_SEND_HK);
     UtAssert_ZERO(CFE_ES_MEMOFFSET_TO_SIZET(CFE_ES_Global.TaskData.HkPacket.Payload.HeapBytesFree));
 
     /* Test successful no-op command */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_NOOP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_NOOP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_NOOP_INF_EID);
 
     /* Test successful reset counters command */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ResetCountersCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ResetCountersCmd),
                     UT_TPID_CFE_ES_CMD_RESET_COUNTERS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESET_INF_EID);
 
@@ -2614,14 +2132,14 @@ void TestTask(void)
     CFE_ES_Global.ResetDataPtr->ResetVars.ProcessorResetCount = 0;
     CmdBuf.RestartCmd.Payload.RestartType                     = CFE_PSP_RST_TYPE_PROCESSOR;
     UT_SetDataBuffer(UT_KEY(CFE_PSP_Restart), &ResetType, sizeof(ResetType), false);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
     UtAssert_UINT32_EQ(ResetType, CFE_PSP_RST_TYPE_PROCESSOR);
     UtAssert_STUB_COUNT(CFE_PSP_Restart, 1);
 
     /* Test cFE restart with bad restart type */
     ES_ResetUnitTest();
     CmdBuf.RestartCmd.Payload.RestartType = 4524;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_BOOT_ERR_EID);
 
     /* Test successful app create */
@@ -2629,7 +2147,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     memset(CmdBuf.StartAppCmd.Payload.Application, 'x', sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -2637,13 +2156,13 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.Priority                                                        = 160;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(8192);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_INF_EID);
 
     /* Test app create with an OS task create failure */
     ES_ResetUnitTest();
     UT_SetDefaultReturnValue(UT_KEY(OS_TaskCreate), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_ERR_EID);
 
     /* Test app create with an invalid file name */
@@ -2651,7 +2170,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "123", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     strncpy(CmdBuf.StartAppCmd.Payload.Application, "appName", sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -2660,7 +2180,7 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(12096);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_INVALID_FILENAME_ERR_EID);
 
     /* Test app create with a null application entry point */
@@ -2674,7 +2194,7 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.Priority                                                        = 160;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(12096);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_INVALID_ENTRY_POINT_ERR_EID);
 
     /* Test app create with a null application name */
@@ -2682,14 +2202,15 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     CmdBuf.StartAppCmd.Payload.Application[0]                                                      = '\0';
     CmdBuf.StartAppCmd.Payload.Priority                                                            = 160;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(12096);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_NULL_APP_NAME_ERR_EID);
 
     /* Test app create with with an invalid exception action */
@@ -2697,7 +2218,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     strncpy(CmdBuf.StartAppCmd.Payload.Application, "appName", sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -2705,7 +2227,7 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.Priority                                                        = 160;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(12096);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = 255;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_EXC_ACTION_ERR_EID);
 
     /* Test app create with a default stack size */
@@ -2713,7 +2235,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     strncpy(CmdBuf.StartAppCmd.Payload.Application, "appName", sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -2721,7 +2244,7 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.Priority                                                        = 160;
     CmdBuf.StartAppCmd.Payload.StackSize                                                       = CFE_ES_MEMOFFSET_C(0);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_INF_EID);
 
     /* Test app create with a bad priority */
@@ -2729,7 +2252,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     strncpy(CmdBuf.StartAppCmd.Payload.Application, "appName", sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -2737,7 +2261,7 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.Priority                                                        = 1000;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(12096);
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_RESTART_APP;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_PRIORITY_ERR_EID);
 
     /* Test successful app stop */
@@ -2745,13 +2269,13 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.StopAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.StopAppCmd.Payload.Application) - 1);
     CmdBuf.StopAppCmd.Payload.Application[sizeof(CmdBuf.StopAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_STOP_DBG_EID);
 
     /* Test app stop failure */
     ES_ResetUnitTest();
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_WAITING, "CFE_ES", NULL, NULL);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_STOP_ERR1_EID);
 
     /* Test app stop with a bad app name */
@@ -2759,7 +2283,7 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StopAppCmd.Payload.Application, "BAD_APP_NAME", sizeof(CmdBuf.StopAppCmd.Payload.Application) - 1);
     CmdBuf.StopAppCmd.Payload.Application[sizeof(CmdBuf.StopAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StopAppCmd), UT_TPID_CFE_ES_CMD_STOP_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_STOP_ERR2_EID);
 
     /* Test successful app restart */
@@ -2768,7 +2292,10 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.RestartAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1);
     CmdBuf.RestartAppCmd.Payload.Application[sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartAppCmd), UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.RestartAppCmd),
+                    UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESTART_APP_DBG_EID);
 
     /* Test app restart with failed file check */
@@ -2778,16 +2305,23 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.RestartAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.RestartAppCmd.Payload.Application));
     CmdBuf.RestartAppCmd.Payload.Application[sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartAppCmd), UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.RestartAppCmd),
+                    UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESTART_APP_ERR1_EID);
 
     /* Test app restart with a bad app name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    strncpy(CmdBuf.RestartAppCmd.Payload.Application, "BAD_APP_NAME",
+    strncpy(CmdBuf.RestartAppCmd.Payload.Application,
+            "BAD_APP_NAME",
             sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1);
     CmdBuf.RestartAppCmd.Payload.Application[sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartAppCmd), UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.RestartAppCmd),
+                    UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESTART_APP_ERR2_EID);
 
     /* Test failed app restart, core app */
@@ -2796,7 +2330,10 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.RestartAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1);
     CmdBuf.RestartAppCmd.Payload.Application[sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartAppCmd), UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.RestartAppCmd),
+                    UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESTART_APP_ERR1_EID);
 
     /* Test failed app restart, not running */
@@ -2805,7 +2342,10 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_WAITING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.RestartAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.RestartAppCmd.Payload.Application));
     CmdBuf.RestartAppCmd.Payload.Application[sizeof(CmdBuf.RestartAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartAppCmd), UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.RestartAppCmd),
+                    UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESTART_APP_ERR1_EID);
 
     /* Test successful app reload */
@@ -2816,7 +2356,10 @@ void TestTask(void)
     CmdBuf.ReloadAppCmd.Payload.AppFileName[sizeof(CmdBuf.ReloadAppCmd.Payload.AppFileName) - 1] = '\0';
     strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1);
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_DBG_EID);
 
     /* Test app reload with filename parse error */
@@ -2826,7 +2369,10 @@ void TestTask(void)
     strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1);
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_ERR1_EID);
 
     /* Test app reload with missing file */
@@ -2838,16 +2384,23 @@ void TestTask(void)
     CmdBuf.ReloadAppCmd.Payload.AppFileName[sizeof(CmdBuf.ReloadAppCmd.Payload.AppFileName) - 1] = '\0';
     strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.ReloadAppCmd.Payload.Application));
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_ERR1_EID);
 
     /* Test app reload with a bad app name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "BAD_APP_NAME",
+    strncpy(CmdBuf.ReloadAppCmd.Payload.Application,
+            "BAD_APP_NAME",
             sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1);
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_ERR2_EID);
 
     /* Test failed app reload, core app */
@@ -2856,7 +2409,10 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.ReloadAppCmd.Payload.Application));
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_ERR1_EID);
 
     /* Test failed app reload, not RUNNING */
@@ -2865,7 +2421,10 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_WAITING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.ReloadAppCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.ReloadAppCmd.Payload.Application));
     CmdBuf.ReloadAppCmd.Payload.Application[sizeof(CmdBuf.ReloadAppCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ReloadAppCmd), UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ReloadAppCmd),
+                    UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RELOAD_APP_ERR1_EID);
 
     /* Test successful telemetry packet request for single app data */
@@ -2874,7 +2433,7 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_WAITING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.QueryOneCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1);
     CmdBuf.QueryOneCmd.Payload.Application[sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ONE_APP_EID);
 
     /* Test telemetry packet request for single app data with send message failure */
@@ -2884,7 +2443,7 @@ void TestTask(void)
     strncpy(CmdBuf.QueryOneCmd.Payload.Application, "CFE_ES", sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1);
     CmdBuf.QueryOneCmd.Payload.Application[sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1] = '\0';
     UT_SetDeferredRetcode(UT_KEY(CFE_SB_TransmitMsg), 1, -1);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ONE_ERR_EID);
 
     /* Test telemetry packet request for single app data with a bad app name */
@@ -2893,7 +2452,7 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.QueryOneCmd.Payload.Application, "BAD_APP_NAME", sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1);
     CmdBuf.QueryOneCmd.Payload.Application[sizeof(CmdBuf.QueryOneCmd.Payload.Application) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryOneCmd), UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ONE_APPID_ERR_EID);
 
     /* Test successful write of all app data to file */
@@ -2902,7 +2461,7 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     strncpy(CmdBuf.QueryAllCmd.Payload.FileName, "AllFilename", sizeof(CmdBuf.QueryAllCmd.Payload.FileName) - 1);
     CmdBuf.QueryAllCmd.Payload.FileName[sizeof(CmdBuf.QueryAllCmd.Payload.FileName) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ALL_APPS_EID);
 
     /* Test Query tasks command with valid lib ID */
@@ -2910,27 +2469,27 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     CFE_ES_Global.LibTable[0].LibId = CFE_ES_LIBID_C(ES_UT_MakeLibIdForIndex(1));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ALL_APPS_EID);
 
     /* Test write of all app data to file with a null file name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ALL_APPS_EID);
 
     /* Test write of all app data to file with a bad file name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_OSCREATE_ERR_EID);
 
     /* Test write of all app data to file with a write header failure */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_WriteHeader), 1, OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_WRHDR_ERR_EID);
 
     /* Test write of all app data to file with a file write failure */
@@ -2938,7 +2497,7 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     UT_SetDefaultReturnValue(UT_KEY(OS_write), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKWR_ERR_EID);
 
     /* Test write of all app data to file with a file create failure */
@@ -2946,14 +2505,16 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     UT_SetDefaultReturnValue(UT_KEY(OS_OpenCreate), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.QueryAllCmd), UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_OSCREATE_ERR_EID);
 
     /* Test successful write of all task data to a file */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_EID);
 
@@ -2963,7 +2524,9 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, &UtTaskRecPtr);
     TaskId = CFE_ES_TaskRecordGetID(UtTaskRecPtr);
     UT_SetHandlerFunction(UT_KEY(CFE_FS_InitHeader), ES_UT_UnusedAppTask, &TaskId);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_EID);
 
@@ -2971,7 +2534,9 @@ void TestTask(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_OSCREATE_ERR_EID);
 
@@ -2981,7 +2546,9 @@ void TestTask(void)
     strncpy(CmdBuf.QueryAllTasksCmd.Payload.FileName, "filename", sizeof(CmdBuf.QueryAllTasksCmd.Payload.FileName) - 1);
     CmdBuf.QueryAllTasksCmd.Payload.FileName[sizeof(CmdBuf.QueryAllTasksCmd.Payload.FileName) - 1] = '\0';
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_WriteHeader), 1, -1);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_WRHDR_ERR_EID);
 
@@ -2990,7 +2557,9 @@ void TestTask(void)
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "UT", NULL, NULL);
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_write), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_WR_ERR_EID);
 
@@ -2998,38 +2567,49 @@ void TestTask(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_OpenCreate), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.QueryAllTasksCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.QueryAllTasksCmd),
                     UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TASKINFO_OSCREATE_ERR_EID);
 
     /* Test successful clearing of the system log */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ClearSysLogCmd), UT_TPID_CFE_ES_CMD_CLEAR_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ClearSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_CLEAR_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOG1_INF_EID);
 
     /* Test successful overwriting of the system log using overwrite mode */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.OverwriteSysLogCmd.Payload.Mode = CFE_ES_LogMode_OVERWRITE;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.OverwriteSysLogCmd),
-                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.OverwriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOGMODE_EID);
 
     /* Test successful overwriting of the system log using discard mode */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.OverwriteSysLogCmd.Payload.Mode = CFE_ES_LogMode_DISCARD;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.OverwriteSysLogCmd),
-                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.OverwriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOGMODE_EID);
 
     /* Test overwriting the system log using an invalid mode */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.OverwriteSysLogCmd.Payload.Mode = 255;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.OverwriteSysLogCmd),
-                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.OverwriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ERR_SYSLOGMODE_EID);
 
     /* Test successful writing of the system log */
@@ -3038,21 +2618,30 @@ void TestTask(void)
     strncpy(CmdBuf.WriteSysLogCmd.Payload.FileName, "filename", sizeof(CmdBuf.WriteSysLogCmd.Payload.FileName) - 1);
     CmdBuf.WriteSysLogCmd.Payload.FileName[sizeof(CmdBuf.WriteSysLogCmd.Payload.FileName) - 1] = '\0';
     CFE_ES_Global.TaskData.HkPacket.Payload.SysLogEntries                                      = 123;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOG2_EID);
 
     /* Test writing the system log using a bad file name */
     ES_ResetUnitTest();
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOG2_ERR_EID);
 
     /* Test writing the system log using a null file name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.WriteSysLogCmd.Payload.FileName[0] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOG2_EID);
 
     /* Test writing the system log with an OS create failure */
@@ -3060,31 +2649,43 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_OpenCreate), OS_ERROR);
     CmdBuf.WriteSysLogCmd.Payload.FileName[0] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOG2_ERR_EID);
 
     /* Test writing the system log with an OS write failure */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_write), OS_ERROR);
-    CFE_ES_Global.ResetDataPtr->SystemLogWriteIdx =
-        snprintf(CFE_ES_Global.ResetDataPtr->SystemLog, sizeof(CFE_ES_Global.ResetDataPtr->SystemLog),
-                 "0000-000-00:00:00.00000 Test Message\n");
-    CFE_ES_Global.ResetDataPtr->SystemLogEndIdx = CFE_ES_Global.ResetDataPtr->SystemLogWriteIdx;
-    CmdBuf.WriteSysLogCmd.Payload.FileName[0]   = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    CFE_ES_Global.ResetDataPtr->SystemLogWriteIdx = snprintf(CFE_ES_Global.ResetDataPtr->SystemLog,
+                                                             sizeof(CFE_ES_Global.ResetDataPtr->SystemLog),
+                                                             "0000-000-00:00:00.00000 Test Message\n");
+    CFE_ES_Global.ResetDataPtr->SystemLogEndIdx   = CFE_ES_Global.ResetDataPtr->SystemLogWriteIdx;
+    CmdBuf.WriteSysLogCmd.Payload.FileName[0]     = '\0';
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_FILEWRITE_ERR_EID);
 
     /* Test writing the system log with a write header failure */
     ES_ResetUnitTest();
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_WriteHeader), 1, OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteSysLogCmd), UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_FILEWRITE_ERR_EID);
 
     /* Test successful clearing of the E&R log */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ClearERLogCmd), UT_TPID_CFE_ES_CMD_CLEAR_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ClearERLogCmd),
+                    UT_TPID_CFE_ES_CMD_CLEAR_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ERLOG1_INF_EID);
 
     /* Test successful writing of the E&R log */
@@ -3095,26 +2696,38 @@ void TestTask(void)
     strncpy(CmdBuf.WriteERLogCmd.Payload.FileName, "filename", sizeof(CmdBuf.WriteERLogCmd.Payload.FileName) - 1);
     CmdBuf.WriteERLogCmd.Payload.FileName[sizeof(CmdBuf.WriteERLogCmd.Payload.FileName) - 1] = '\0';
     UT_SetDefaultReturnValue(UT_KEY(CFE_FS_BackgroundFileDumpIsPending), false);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteERLogCmd), UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteERLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
     UtAssert_STUB_COUNT(CFE_FS_BackgroundFileDumpRequest, 1);
     CFE_UtAssert_EVENTCOUNT(0);
 
     /* Failure of parsing the file name */
     UT_ClearEventHistory();
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteERLogCmd), UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteERLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ERLOG2_ERR_EID);
 
     /* Failure from CFE_FS_BackgroundFileDumpRequest() should send the pending error event ID */
     UT_ClearEventHistory();
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_BackgroundFileDumpRequest), 1, CFE_STATUS_REQUEST_ALREADY_PENDING);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteERLogCmd), UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteERLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ERLOG_PENDING_ERR_EID);
 
     /* Same event but pending locally */
     UT_ClearEventHistory();
     UT_SetDefaultReturnValue(UT_KEY(CFE_FS_BackgroundFileDumpIsPending), true);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.WriteERLogCmd), UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.WriteERLogCmd),
+                    UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_ERLOG_PENDING_ERR_EID);
 
     /* Test scan for exceptions in the PSP, should invoke a Processor Reset */
@@ -3216,20 +2829,25 @@ void TestTask(void)
      * length call
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_CLEAR_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_INVALID_LENGTH);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test resetting and setting the max for the processor reset count */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.ResetPRCountCmd), UT_TPID_CFE_ES_CMD_RESET_PR_COUNT_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.ResetPRCountCmd),
+                    UT_TPID_CFE_ES_CMD_RESET_PR_COUNT_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_RESET_PR_COUNT_EID);
 
     /* Test setting the maximum processor reset count */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.SetMaxPRCountCmd.Payload.MaxPRCount = 3;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.SetMaxPRCountCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.SetMaxPRCountCmd),
                     UT_TPID_CFE_ES_CMD_SET_MAX_PR_COUNT_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SET_MAX_PR_COUNT_EID);
 
@@ -3240,14 +2858,20 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.DeleteCDSCmd.Payload.CdsName, "CFE_ES.CDS_NAME", sizeof(CmdBuf.DeleteCDSCmd.Payload.CdsName) - 1);
     CmdBuf.DeleteCDSCmd.Payload.CdsName[sizeof(CmdBuf.DeleteCDSCmd.Payload.CdsName) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DeleteCDSCmd), UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DeleteCDSCmd),
+                    UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_DELETE_ERR_EID);
 
     /* Test failed deletion of specified critical table CDS */
     /* NOTE - reuse command from previous test */
     ES_ResetUnitTest();
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, true, NULL);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DeleteCDSCmd), UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DeleteCDSCmd),
+                    UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_DELETE_TBL_ERR_EID);
 
     /* Test successful deletion of a specified CDS */
@@ -3256,14 +2880,20 @@ void TestTask(void)
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, false, NULL);
 
     /* Set up the block to read what we need to from the CDS */
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DeleteCDSCmd), UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DeleteCDSCmd),
+                    UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_DELETED_INFO_EID);
 
     /* Test deletion of a specified CDS with the owning app being active */
     ES_ResetUnitTest();
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, false, NULL);
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DeleteCDSCmd), UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DeleteCDSCmd),
+                    UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_OWNER_ACTIVE_EID);
 
     /* Test deletion of a specified CDS with the name not found */
@@ -3271,13 +2901,18 @@ void TestTask(void)
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, false, &UtCDSRegRecPtr);
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_BAD", NULL, NULL);
     CFE_ES_CDSBlockRecordSetFree(UtCDSRegRecPtr);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DeleteCDSCmd), UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DeleteCDSCmd),
+                    UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_NAME_ERR_EID);
 
     /* Test successful dump of CDS to file using the default dump file name */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_REG_DUMP_INF_EID);
 
@@ -3285,7 +2920,9 @@ void TestTask(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_ParseInputFileNameEx), 1, CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CREATING_CDS_DUMP_ERR_EID);
 
@@ -3293,7 +2930,9 @@ void TestTask(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDeferredRetcode(UT_KEY(CFE_FS_WriteHeader), 1, -1);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_WRITE_CFE_HDR_ERR_EID);
 
@@ -3301,7 +2940,9 @@ void TestTask(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_OpenCreate), OS_ERROR);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CREATING_CDS_DUMP_ERR_EID);
 
@@ -3310,14 +2951,18 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(OS_write), OS_ERROR);
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, false, NULL);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_DUMP_ERR_EID);
 
     /* Test telemetry pool statistics retrieval with an invalid handle */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.SendMemPoolStatsCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.SendMemPoolStatsCmd),
                     UT_TPID_CFE_ES_CMD_SEND_MEM_POOL_STATS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_INVALID_POOL_HANDLE_ERR_EID);
 
@@ -3325,42 +2970,44 @@ void TestTask(void)
     ES_ResetUnitTest();
     ES_UT_SetupMemPoolId(&UtPoolRecPtr);
     CmdBuf.SendMemPoolStatsCmd.Payload.PoolHandle = CFE_ES_MemPoolRecordGetID(UtPoolRecPtr);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.SendMemPoolStatsCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.SendMemPoolStatsCmd),
                     UT_TPID_CFE_ES_CMD_SEND_MEM_POOL_STATS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_TLM_POOL_STATS_INFO_EID);
 
     /* Test the command pipe message process with an invalid command */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_INVALID_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_INVALID_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CC1_ERR_EID);
 
     /* Test sending a no-op command with an invalid command length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_NOOP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_NOOP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a reset counters command with an invalid command length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_RESET_COUNTERS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_RESET_COUNTERS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a cFE restart command with an invalid command length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_RESTART_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_RESTART_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test cFE restart with a power on reset */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.RestartCmd.Payload.RestartType = CFE_PSP_RST_TYPE_POWERON;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.RestartCmd), UT_TPID_CFE_ES_CMD_RESTART_CC);
     CFE_UtAssert_EVENTNOTSENT(CFE_ES_BOOT_ERR_EID);
 
     /* Test sending a start application command with an invalid command
      * length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test start application command with a processor restart on application
@@ -3370,7 +3017,8 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     strncpy(CmdBuf.StartAppCmd.Payload.AppFileName, "filename", sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1);
     CmdBuf.StartAppCmd.Payload.AppFileName[sizeof(CmdBuf.StartAppCmd.Payload.AppFileName) - 1] = '\0';
-    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint, "entrypoint",
+    strncpy(CmdBuf.StartAppCmd.Payload.AppEntryPoint,
+            "entrypoint",
             sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1);
     CmdBuf.StartAppCmd.Payload.AppEntryPoint[sizeof(CmdBuf.StartAppCmd.Payload.AppEntryPoint) - 1] = '\0';
     strncpy(CmdBuf.StartAppCmd.Payload.Application, "appName", sizeof(CmdBuf.StartAppCmd.Payload.Application) - 1);
@@ -3378,113 +3026,121 @@ void TestTask(void)
     CmdBuf.StartAppCmd.Payload.ExceptionAction = CFE_ES_ExceptionAction_PROC_RESTART;
     CmdBuf.StartAppCmd.Payload.Priority        = 160;
     CmdBuf.StartAppCmd.Payload.StackSize       = CFE_ES_MEMOFFSET_C(CFE_PLATFORM_ES_DEFAULT_STACK_SIZE);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.StartAppCmd), UT_TPID_CFE_ES_CMD_START_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_START_INF_EID);
 
     /* Test sending a stop application command with an invalid command
      * length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_STOP_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_STOP_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a restart application command with an invalid command
      * length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_RESTART_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a reload application command with an invalid command
      * length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_RELOAD_APP_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a write request for a single application with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_QUERY_ONE_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a write request for all applications with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_QUERY_ALL_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a write request for all tasks with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_QUERY_ALL_TASKS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to clear the system log with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_CLEAR_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_CLEAR_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to overwrite the system log with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_OVER_WRITE_SYS_LOG_CC);
+    CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
+
+    /* Test sending a request to clear the error log with an
+     * invalid command length */
+    ES_ResetUnitTest();
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_CLEAR_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to write the system log with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test successful overwriting of the system log using overwrite mode */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.OverwriteSysLogCmd.Payload.Mode = CFE_ES_LogMode_OVERWRITE;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.OverwriteSysLogCmd),
-                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYSLOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.OverwriteSysLogCmd),
+                    UT_TPID_CFE_ES_CMD_OVER_WRITE_SYS_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_SYSLOGMODE_EID);
 
     /* Test sending a request to write the error log with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_WRITE_ER_LOG_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to reset the processor reset count with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_RESET_PR_COUNT_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_RESET_PR_COUNT_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to set the maximum processor reset count with
      * an invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_SET_MAX_PR_COUNT_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_SET_MAX_PR_COUNT_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a request to delete the CDS with an invalid command
      * length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_DELETE_CDS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test sending a telemetry pool statistics retrieval command with an
      * invalid command length
      */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_SEND_MEM_POOL_STATS_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_SEND_MEM_POOL_STATS_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test successful dump of CDS to file using a specified dump file name */
@@ -3492,22 +3148,25 @@ void TestTask(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "CFE_ES", NULL, NULL);
     ES_UT_SetupSingleCDSRegistry("CFE_ES.CDS_NAME", ES_UT_CDS_BLOCK_SIZE, false, NULL);
-    strncpy(CmdBuf.DumpCDSRegistryCmd.Payload.DumpFilename, "DumpFile",
+    strncpy(CmdBuf.DumpCDSRegistryCmd.Payload.DumpFilename,
+            "DumpFile",
             sizeof(CmdBuf.DumpCDSRegistryCmd.Payload.DumpFilename) - 1);
     CmdBuf.DumpCDSRegistryCmd.Payload.DumpFilename[sizeof(CmdBuf.DumpCDSRegistryCmd.Payload.DumpFilename) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.DumpCDSRegistryCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.DumpCDSRegistryCmd),
                     UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_CDS_REG_DUMP_INF_EID);
 
     /* Dump CDS command with invalid length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_DUMP_CDS_REGISTRY_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_LEN_ERR_EID);
 
     /* Test error when sending Build Info event */
     ES_ResetUnitTest();
     UT_SetDeferredRetcode(UT_KEY(CFE_EVS_SendEvent), 1, CFE_EVS_INVALID_PARAMETER);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_NOOP_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), sizeof(CmdBuf.NoopCmd), UT_TPID_CFE_ES_CMD_NOOP_CC);
     CFE_UtAssert_PRINTF("Error sending build info event");
 
     /*
@@ -3537,7 +3196,7 @@ void TestPerf(void)
     UtPrintf("Begin Test Performance Log");
 
     CFE_ES_PerfData_t *Perf;
-    void *             TempBuff;
+    void              *TempBuff;
 
     /*
     ** Set the pointer to the data area
@@ -3559,8 +3218,11 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PERF_TRIGGER_START;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PerfTrigger_START;
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_EID);
 
     /* Test successful performance data collection start in CENTER
@@ -3568,8 +3230,11 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PERF_TRIGGER_CENTER;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PerfTrigger_CENTER;
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_EID);
 
     /* Test successful performance data collection start in END
@@ -3577,8 +3242,11 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PERF_TRIGGER_END;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PerfTrigger_END;
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_EID);
 
     /* Test performance data collection start with an invalid trigger mode
@@ -3586,8 +3254,11 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    CmdBuf.PerfStartCmd.Payload.TriggerMode = (CFE_ES_PERF_TRIGGER_END + 1);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode = (CFE_ES_PerfTrigger_END + 1);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_TRIG_ERR_EID);
 
     /* Test performance data collection start with an invalid trigger mode
@@ -3596,7 +3267,10 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfStartCmd.Payload.TriggerMode = 0xffffffff;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_TRIG_ERR_EID);
 
     /* Test performance data collection start with a file write in progress */
@@ -3605,14 +3279,20 @@ void TestPerf(void)
     /* clearing the BackgroundPerfDumpState will fully reset to initial state */
     memset(&CFE_ES_Global.BackgroundPerfDumpState, 0, sizeof(CFE_ES_Global.BackgroundPerfDumpState));
     CFE_ES_Global.BackgroundPerfDumpState.CurrentState = CFE_ES_PerfDumpState_INIT;
-    CmdBuf.PerfStartCmd.Payload.TriggerMode            = CFE_ES_PERF_TRIGGER_START;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode            = CFE_ES_PerfTrigger_START;
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_ERR_EID);
 
     /* Check again with pending state not idle */
     CFE_ES_Global.BackgroundPerfDumpState.CurrentState = CFE_ES_PerfDumpState_IDLE;
     CFE_ES_Global.BackgroundPerfDumpState.PendingState = CFE_ES_PerfDumpState_INIT;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_ERR_EID);
 
     /* Test performance data collection by sending another valid
@@ -3621,15 +3301,21 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CFE_ES_Global.BackgroundPerfDumpState, 0, sizeof(CFE_ES_Global.BackgroundPerfDumpState));
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PERF_TRIGGER_START;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStartCmd), UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    CmdBuf.PerfStartCmd.Payload.TriggerMode = CFE_ES_PerfTrigger_START;
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStartCmd),
+                    UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STARTCMD_EID);
 
     /* Test successful performance data collection stop */
     ES_ResetUnitTest();
     memset(&CFE_ES_Global.BackgroundPerfDumpState, 0, sizeof(CFE_ES_Global.BackgroundPerfDumpState));
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStopCmd), UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStopCmd),
+                    UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STOPCMD_EID);
 
     /* Test performance data collection stop with a file name validation issue */
@@ -3637,7 +3323,10 @@ void TestPerf(void)
     memset(&CFE_ES_Global.BackgroundPerfDumpState, 0, sizeof(CFE_ES_Global.BackgroundPerfDumpState));
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     UT_SetDefaultReturnValue(UT_KEY(CFE_FS_ParseInputFileNameEx), CFE_FS_INVALID_PATH);
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStopCmd), UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStopCmd),
+                    UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_LOG_ERR_EID);
 
     /* Test successful performance data collection stop with a non-default
@@ -3648,19 +3337,28 @@ void TestPerf(void)
     memset(&CFE_ES_Global.BackgroundPerfDumpState, 0, sizeof(CFE_ES_Global.BackgroundPerfDumpState));
     strncpy(CmdBuf.PerfStopCmd.Payload.DataFileName, "filename", sizeof(CmdBuf.PerfStopCmd.Payload.DataFileName) - 1);
     CmdBuf.PerfStopCmd.Payload.DataFileName[sizeof(CmdBuf.PerfStopCmd.Payload.DataFileName) - 1] = '\0';
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStopCmd), UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStopCmd),
+                    UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STOPCMD_EID);
 
     /* Test performance data collection stop with a file write in progress */
     ES_ResetUnitTest();
     CFE_ES_Global.BackgroundPerfDumpState.CurrentState = CFE_ES_PerfDumpState_INIT;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStopCmd), UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStopCmd),
+                    UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STOPCMD_ERR2_EID);
 
     /* Repeat with pending state not IDLE */
     CFE_ES_Global.BackgroundPerfDumpState.CurrentState = CFE_ES_PerfDumpState_IDLE;
     CFE_ES_Global.BackgroundPerfDumpState.PendingState = CFE_ES_PerfDumpState_INIT;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfStopCmd), UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfStopCmd),
+                    UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_STOPCMD_ERR2_EID);
 
     /* Test performance filter mask command with out of range filter
@@ -3668,7 +3366,9 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfSetFilterMaskCmd.Payload.FilterMaskNum = CFE_ES_PERF_32BIT_WORDS_IN_MASK;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfSetFilterMaskCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfSetFilterMaskCmd),
                     UT_TPID_CFE_ES_CMD_SET_PERF_FILTER_MASK_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_FILTMSKERR_EID);
 
@@ -3676,7 +3376,9 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfSetFilterMaskCmd.Payload.FilterMaskNum = CFE_ES_PERF_32BIT_WORDS_IN_MASK / 2;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfSetFilterMaskCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfSetFilterMaskCmd),
                     UT_TPID_CFE_ES_CMD_SET_PERF_FILTER_MASK_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_FILTMSKCMD_EID);
 
@@ -3685,7 +3387,9 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfSetTrigMaskCmd.Payload.TriggerMaskNum = 0;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfSetTrigMaskCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfSetTrigMaskCmd),
                     UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_TRIGMSKCMD_EID);
 
@@ -3695,7 +3399,9 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfSetTrigMaskCmd.Payload.TriggerMaskNum = CFE_ES_PERF_32BIT_WORDS_IN_MASK - 1;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfSetTrigMaskCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfSetTrigMaskCmd),
                     UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_TRIGMSKCMD_EID);
 
@@ -3705,7 +3411,9 @@ void TestPerf(void)
     ES_ResetUnitTest();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CmdBuf.PerfSetTrigMaskCmd.Payload.TriggerMaskNum = CFE_ES_PERF_32BIT_WORDS_IN_MASK + 1;
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, sizeof(CmdBuf.PerfSetTrigMaskCmd),
+    UT_CallTaskPipe(CFE_ES_TaskPipe,
+                    CFE_MSG_PTR(CmdBuf),
+                    sizeof(CmdBuf.PerfSetTrigMaskCmd),
                     UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC);
     CFE_UtAssert_EVENTSENT(CFE_ES_PERF_TRIGMSKERR_EID);
 
@@ -3723,11 +3431,11 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     Perf->MetaData.InvalidMarkerReported = true;
-    Perf->MetaData.Mode                  = CFE_ES_PERF_TRIGGER_START;
+    Perf->MetaData.Mode                  = CFE_ES_PerfTrigger_START;
     Perf->MetaData.DataCount             = CFE_PLATFORM_ES_PERF_DATA_BUFFER_SIZE + 1;
     Perf->MetaData.TriggerMask[0]        = 0xFFFF;
     CFE_ES_PerfLogAdd(1, 0);
-    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PERF_TRIGGER_START);
+    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PerfTrigger_START);
     UtAssert_UINT32_EQ(Perf->MetaData.State, CFE_ES_PERF_IDLE);
 
     /* Test addition of a new entry to the performance log with CENTER
@@ -3735,10 +3443,10 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     Perf->MetaData.State        = CFE_ES_PERF_TRIGGERED;
-    Perf->MetaData.Mode         = CFE_ES_PERF_TRIGGER_CENTER;
+    Perf->MetaData.Mode         = CFE_ES_PerfTrigger_CENTER;
     Perf->MetaData.TriggerCount = CFE_PLATFORM_ES_PERF_DATA_BUFFER_SIZE / 2 + 1;
     CFE_ES_PerfLogAdd(1, 0);
-    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PERF_TRIGGER_CENTER);
+    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PerfTrigger_CENTER);
     UtAssert_UINT32_EQ(Perf->MetaData.State, CFE_ES_PERF_IDLE);
 
     /* Test addition of a new entry to the performance log with END
@@ -3746,9 +3454,9 @@ void TestPerf(void)
      */
     ES_ResetUnitTest();
     Perf->MetaData.State = CFE_ES_PERF_TRIGGERED;
-    Perf->MetaData.Mode  = CFE_ES_PERF_TRIGGER_END;
+    Perf->MetaData.Mode  = CFE_ES_PerfTrigger_END;
     CFE_ES_PerfLogAdd(1, 0);
-    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PERF_TRIGGER_END);
+    UtAssert_UINT32_EQ(Perf->MetaData.Mode, CFE_ES_PerfTrigger_END);
     UtAssert_UINT32_EQ(Perf->MetaData.State, CFE_ES_PERF_IDLE);
 
     /* Test addition where state goes to idle after first check */
@@ -3801,7 +3509,7 @@ void TestPerf(void)
     ES_ResetUnitTest();
     Perf->MetaData.TriggerCount   = 0;
     Perf->MetaData.State          = CFE_ES_PERF_TRIGGERED;
-    Perf->MetaData.Mode           = CFE_ES_PERF_TRIGGER_START;
+    Perf->MetaData.Mode           = CFE_ES_PerfTrigger_START;
     Perf->MetaData.TriggerMask[0] = 0xffff;
     CFE_ES_PerfLogAdd(0x1, 0);
     UtAssert_UINT32_EQ(Perf->MetaData.TriggerCount, 1);
@@ -3812,7 +3520,7 @@ void TestPerf(void)
     ES_ResetUnitTest();
     Perf->MetaData.TriggerCount = CFE_PLATFORM_ES_PERF_DATA_BUFFER_SIZE / 2 - 2;
     Perf->MetaData.State        = CFE_ES_PERF_TRIGGERED;
-    Perf->MetaData.Mode         = CFE_ES_PERF_TRIGGER_CENTER;
+    Perf->MetaData.Mode         = CFE_ES_PerfTrigger_CENTER;
     CFE_ES_PerfLogAdd(0x1, 0);
     UtAssert_UINT32_EQ(Perf->MetaData.State, CFE_ES_PERF_TRIGGERED);
 
@@ -3828,22 +3536,22 @@ void TestPerf(void)
 
     /* Test performance data collection start with an invalid message length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_START_PERF_DATA_CC);
     CFE_UtAssert_EVENTNOTSENT(CFE_ES_PERF_STARTCMD_EID);
 
     /* Test performance data collection stop with an invalid message length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_STOP_PERF_DATA_CC);
     CFE_UtAssert_EVENTNOTSENT(CFE_ES_PERF_STOPCMD_EID);
 
     /* Test performance data filter mask with an invalid message length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_SET_PERF_FILTER_MASK_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_SET_PERF_FILTER_MASK_CC);
     CFE_UtAssert_EVENTNOTSENT(CFE_ES_PERF_FILTMSKCMD_EID);
 
     /* Test performance data trigger mask with an invalid message length */
     ES_ResetUnitTest();
-    UT_CallTaskPipe(CFE_ES_TaskPipe, &CmdBuf.Msg, 0, UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC);
+    UT_CallTaskPipe(CFE_ES_TaskPipe, CFE_MSG_PTR(CmdBuf), 0, UT_TPID_CFE_ES_CMD_SET_PERF_TRIGGER_MASK_CC);
     CFE_UtAssert_EVENTNOTSENT(CFE_ES_PERF_TRIGMSKCMD_EID);
 
     /* Test perf log dump state machine */
@@ -3935,7 +3643,7 @@ void TestAPI(void)
     osal_id_t            TestObjId;
     char                 AppName[OS_MAX_API_NAME + 12];
     char                 SysLogBuf[CFE_TIME_PRINTED_STRING_SIZE + 20];
-    uint32               SysLogBufSize;
+    size_t               SysLogBufSize;
     uint32               StackBuf[8];
     uint8                Data[12];
     uint32               ResetType;
@@ -3944,7 +3652,7 @@ void TestAPI(void)
     uint32               RunStatus;
     CFE_ES_TaskInfo_t    TaskInfo;
     CFE_ES_AppInfo_t     AppInfo;
-    CFE_ES_AppRecord_t * UtAppRecPtr;
+    CFE_ES_AppRecord_t  *UtAppRecPtr;
     CFE_ES_TaskRecord_t *UtTaskRecPtr;
 
     UtPrintf("Begin Test API");
@@ -4001,6 +3709,10 @@ void TestAPI(void)
     UtAssert_INT32_EQ(CFE_ES_ReloadApp(CFE_ES_APPID_UNDEFINED, "filename"), CFE_ES_ERR_RESOURCEID_NOT_VALID);
     /* Verify requirement to report error */
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_INVALID_ID]);
+
+    /* Test CFE_ES_ReloadApp with NULL input */
+    ES_ResetUnitTest();
+    UtAssert_INT32_EQ(CFE_ES_ReloadApp(AppId, NULL), CFE_ES_BAD_ARGUMENT);
 
     /* Test reloading a core app */
     ES_ResetUnitTest();
@@ -4072,15 +3784,21 @@ void TestAPI(void)
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_CORE_APP_EXIT]);
     UtAssert_UINT32_EQ(UtAppRecPtr->ControlReq.AppControlRequest, CFE_ES_RunStatus_APP_ERROR);
 
-#if 0
-    /* Can't cover EXTERNAL CFE_ES_ExitApp since it contains a while(1) (infinte loop) */
+    /* Exit EXTERNAL App with regular exit status. circumvent while(1) loop
+     * through setjmp/longjmp between test case and OS_TaskDelay Hook function */
     ES_ResetUnitTest();
     ES_UT_SetupSingleAppId(CFE_ES_AppType_EXTERNAL, CFE_ES_AppState_STOPPED, "UT", &UtAppRecPtr, NULL);
     UtAppRecPtr->ControlReq.AppControlRequest = CFE_ES_RunStatus_APP_RUN;
-    CFE_ES_ExitApp(CFE_ES_RunStatus_APP_EXIT);
+    UT_SetHookFunction(UT_KEY(OS_TaskDelay), (UT_HookFunc_t)ES_UT_TaskDelay_Hook, NULL);
+    /* Hook function will modify jmp_val to 1 so we pass the conditional on second time through */
+    int jmp_val = setjmp(OS_TaskDelay_jmp_buf);
+    if (jmp_val == 0)
+    {
+        CFE_ES_ExitApp(CFE_ES_RunStatus_APP_EXIT);
+    }
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_EXTERNAL_APP_EXIT]);
     UtAssert_UINT32_EQ(UtAppRecPtr->ControlReq.AppControlRequest, CFE_ES_RunStatus_APP_EXIT);
-#endif
+    UT_SetHookFunction(UT_KEY(OS_TaskDelay), NULL, NULL);
 
     /* Test successful run loop app run request */
     ES_ResetUnitTest();
@@ -4411,6 +4129,12 @@ void TestAPI(void)
     UtAssert_UINT32_EQ(CFE_ES_CalculateCRC(NULL, 12, 345353, CFE_ES_CrcType_CRC_16), 345353);
     UtAssert_UINT32_EQ(CFE_ES_CalculateCRC(&Data, 0, 345353, CFE_ES_CrcType_CRC_16), 345353);
 
+    ES_ResetUnitTest();
+    /* Triggers fall back to NONE since we chose an CRC type that exists but
+     * has no algorithm implemented. See comment in cfe_es_crc.c in function
+     * CFE_ES_ComputeCRC_GetParams. */
+    UtAssert_UINT32_EQ(CFE_ES_CalculateCRC(&Data, 12, 345353, CFE_ES_CrcType_NONE), 0);
+
     /* Test shared mutex take with a take error */
     ES_ResetUnitTest();
     ES_UT_SetupSingleAppId(CFE_ES_AppType_CORE, CFE_ES_AppState_RUNNING, "UT", NULL, NULL);
@@ -4493,9 +4217,9 @@ void TestAPI(void)
     UT_SetHandlerFunction(UT_KEY(CFE_TIME_Print), ES_UT_FillBuffer, &SysLogBufSize);
     UtAssert_VOIDCALL(ES_UT_SysLog_snprintf(SysLogBuf, sizeof(SysLogBuf), "b"));
 
-    /* Force a vsnprintf failure */
+    /* Force a vsnprintf to return 0 */
     ES_ResetUnitTest();
-    UtAssert_VOIDCALL(ES_UT_SysLog_snprintf(SysLogBuf, sizeof(SysLogBuf), NULL));
+    UtAssert_VOIDCALL(ES_UT_SysLog_snprintf(SysLogBuf, sizeof(SysLogBuf), ""));
 
     /* Test run loop with an application error status */
     ES_ResetUnitTest();
@@ -4670,15 +4394,15 @@ void TestGenericCounterAPI(void)
     UtAssert_INT32_EQ(CFE_ES_GetGenCounterIDByName(&CounterId, NULL), CFE_ES_BAD_ARGUMENT);
 }
 
-void TestCDS()
+void TestCDS(void)
 {
     size_t               CdsSize;
-    void *               CdsPtr;
+    void                *CdsPtr;
     char                 CDSName[CFE_MISSION_ES_CDS_MAX_FULL_NAME_LEN + 4];
     CFE_ES_CDSHandle_t   CDSHandle;
     CFE_ES_CDS_RegRec_t *UtCDSRegRecPtr;
     uint32               i;
-    uint32               TempSize;
+    size_t               TempSize;
     uint8                BlockData[ES_UT_CDS_BLOCK_SIZE];
 
     UtPrintf("Begin Test CDS");
@@ -5026,7 +4750,7 @@ void TestCDSMempool(void)
     CFE_ES_CDSHandle_t   BlockHandle;
     size_t               SavedSize;
     size_t               SavedOffset;
-    void *               CdsPtr;
+    void                *CdsPtr;
 
     UtPrintf("Begin Test CDS memory pool");
 
@@ -5146,7 +4870,7 @@ void TestESMempool(void)
     CFE_ES_MemPoolRecord_t *PoolPtr;
     CFE_ES_MemPoolStats_t   Stats;
     size_t                  BlockSizes[CFE_PLATFORM_ES_POOL_MAX_BUCKETS + 2];
-    CFE_ES_GenPoolBD_t *    BdPtr;
+    CFE_ES_GenPoolBD_t     *BdPtr;
     uint32                  i;
 
     UtPrintf("Begin Test ES memory pool");
@@ -5265,24 +4989,40 @@ void TestESMempool(void)
      * sizes greater than the maximum
      */
     ES_ResetUnitTest();
-    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1, Buffer1, sizeof(Buffer1), CFE_PLATFORM_ES_POOL_MAX_BUCKETS + 2,
-                                          BlockSizes, CFE_ES_USE_MUTEX),
+    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1,
+                                          Buffer1,
+                                          sizeof(Buffer1),
+                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS + 2,
+                                          BlockSizes,
+                                          CFE_ES_USE_MUTEX),
                       CFE_ES_BAD_ARGUMENT);
 
     /* Test initializing a pre-allocated pool specifying a pool size that
      * is too small and using the default block size
      */
-    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1, Buffer1, sizeof(CFE_ES_GenPoolBD_t) / 2,
-                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS - 2, BlockSizes, CFE_ES_USE_MUTEX),
+    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1,
+                                          Buffer1,
+                                          sizeof(CFE_ES_GenPoolBD_t) / 2,
+                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS - 2,
+                                          BlockSizes,
+                                          CFE_ES_USE_MUTEX),
                       CFE_ES_BAD_ARGUMENT);
 
     /* Test calling CFE_ES_PoolCreateEx() with NULL pointer arguments
      */
-    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(NULL, Buffer1, sizeof(Buffer1), CFE_PLATFORM_ES_POOL_MAX_BUCKETS, BlockSizes,
+    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(NULL,
+                                          Buffer1,
+                                          sizeof(Buffer1),
+                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                          BlockSizes,
                                           CFE_ES_USE_MUTEX),
                       CFE_ES_BAD_ARGUMENT);
 
-    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1, NULL, sizeof(Buffer1), CFE_PLATFORM_ES_POOL_MAX_BUCKETS, BlockSizes,
+    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1,
+                                          NULL,
+                                          sizeof(Buffer1),
+                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                          BlockSizes,
                                           CFE_ES_USE_MUTEX),
                       CFE_ES_BAD_ARGUMENT);
 
@@ -5298,8 +5038,12 @@ void TestESMempool(void)
      */
     ES_ResetUnitTest();
     UT_SetDefaultReturnValue(UT_KEY(CFE_ResourceId_FindNext), OS_ERROR);
-    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1, Buffer1, sizeof(Buffer1), CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
-                                          BlockSizes, CFE_ES_USE_MUTEX),
+    UtAssert_INT32_EQ(CFE_ES_PoolCreateEx(&PoolID1,
+                                          Buffer1,
+                                          sizeof(Buffer1),
+                                          CFE_PLATFORM_ES_POOL_MAX_BUCKETS,
+                                          BlockSizes,
+                                          CFE_ES_USE_MUTEX),
                       CFE_ES_NO_RESOURCE_IDS_AVAILABLE);
 
     /* Check operation of the CFE_ES_CheckCounterIdSlotUsed() helper function */
@@ -5342,6 +5086,16 @@ void TestESMempool(void)
     BlockSizes[1] = 50;
     CFE_UtAssert_SUCCESS(CFE_ES_PoolCreateEx(&PoolID1, Buffer1, sizeof(Buffer1), 2, BlockSizes, CFE_ES_USE_MUTEX));
 
+    /* Test initializing a pool with a custom alignment */
+    size_t AltAlignment = 1;
+    CFE_UtAssert_SUCCESS(CFE_ES_PoolCreateEx_WithAlignment(&PoolID1,
+                                                           Buffer1,
+                                                           sizeof(Buffer1),
+                                                           2,
+                                                           BlockSizes,
+                                                           CFE_ES_USE_MUTEX,
+                                                           AltAlignment));
+
     /* Test successfully creating memory pool using a mutex for
      * subsequent tests
      */
@@ -5358,7 +5112,7 @@ void TestESMempool(void)
     /* Test getting the size of an existing pool buffer using an
      * unallocated block
      */
-    BdPtr = ((CFE_ES_GenPoolBD_t *)addressp1) - 1;
+    BdPtr             = ((CFE_ES_GenPoolBD_t *)addressp1) - 1;
     BdPtr->Allocated ^= 717;
     UtAssert_INT32_EQ(CFE_ES_GetPoolBufInfo(PoolID1, addressp1), CFE_ES_POOL_BLOCK_INVALID);
 
@@ -5370,7 +5124,7 @@ void TestESMempool(void)
     /* Test getting the size of an existing pool buffer using an
      * invalid check bit pattern
      */
-    BdPtr->Allocated = 0xaaaa;
+    BdPtr->Allocated  = 0xaaaa;
     BdPtr->CheckBits ^= 717;
     UtAssert_INT32_EQ(CFE_ES_GetPoolBufInfo(PoolID1, addressp1), CFE_ES_POOL_BLOCK_INVALID);
 
@@ -5385,7 +5139,7 @@ void TestESMempool(void)
     /* Test getting the size of an existing pool buffer using an
      * unallocated block.  Use no mutex in order to get branch path coverage
      */
-    BdPtr = ((CFE_ES_GenPoolBD_t *)addressp2) - 1;
+    BdPtr             = ((CFE_ES_GenPoolBD_t *)addressp2) - 1;
     BdPtr->Allocated ^= 717;
     UtAssert_INT32_EQ(CFE_ES_GetPoolBufInfo(PoolID2, addressp2), CFE_ES_POOL_BLOCK_INVALID);
 
@@ -5626,8 +5380,9 @@ void TestBackground(void)
     UtAssert_VOIDCALL(CFE_ES_BackgroundTask());
     CFE_UtAssert_PRINTF(UT_OSP_MESSAGES[UT_OSP_BACKGROUND_TAKE]);
 
-    /* The number of jobs running should be 1 (perf log dump) */
-    UtAssert_UINT32_EQ(CFE_ES_Global.BackgroundTask.NumJobsRunning, 1);
+    /* The number of jobs running should be 3: (perf log dump) and the
+     * two dummy active jobs invoked by .RunFunc = CFE_ES_ActiveJob */
+    UtAssert_UINT32_EQ(CFE_ES_Global.BackgroundTask.NumJobsRunning, 3);
 }
 
 /*--------------------------------------------------------------------------------*
@@ -5636,7 +5391,7 @@ void TestBackground(void)
 void TestStatusToString_Helper(CFE_Status_t status)
 {
     CFE_StatusString_t status_string;
-    char *             rtn_addr;
+    char              *rtn_addr;
     char               expected[CFE_STATUS_STRING_LENGTH + 1];
 
     /* Used oversized string to test for truncation */

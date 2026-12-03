@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
 
-   NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+   NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
 
-   Copyright (c) 2020 United States Government as represented by the
+   Copyright (c) 2023 United States Government as represented by the
    Administrator of the National Aeronautics and Space Administration.
    All Rights Reserved.
 
@@ -95,7 +95,7 @@
       </EnumeratedDataType>
 
       <EnumeratedDataType name="ToneSignalSelect" shortDescription="Tone Signal Selection Parameters">
-        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
         <EnumerationList>
           <Enumeration label="PRIMARY" value="1" shortDescription="Primary Source" />
           <Enumeration label="REDUNDANT" value="2" shortDescription="Redundant Source" />
@@ -218,27 +218,29 @@
               \cfetlmmnemonic  \TIME_LEAPSECS
             </LongDescription>
           </Entry>
-          <Entry name="SecondsMET" type="BASE_TYPES/uint32" shortDescription="Current MET (seconds)">
+          <Entry name="MET" type="SysTime" shortDescription="Current MET">
             <LongDescription>
-              \cfetlmmnemonic  \TIME_METSECS
+              \cfetlmmnemonic  \TIME_MET
             </LongDescription>
           </Entry>
-          <Entry name="SubsecsMET" type="BASE_TYPES/uint32" shortDescription="Current MET (sub-seconds)">
+          <Entry name="STCF" type="SysTime" shortDescription="Current STCF">
             <LongDescription>
-              \cfetlmmnemonic  \TIME_METSUBSECS
+              \cfetlmmnemonic  \TIME_STCF
             </LongDescription>
           </Entry>
-          <Entry name="SecondsSTCF" type="BASE_TYPES/uint32" shortDescription="Current STCF (seconds)">
+          <Entry name="AdjustmentFactor" type="SysTime" shortDescription="Time Delay (client) or 1Hz Adjustment (server)">
             <LongDescription>
-              \cfetlmmnemonic  \TIME_STCFSECS
+              \cfetlmmnemonic \TIME_ADJ 
+              
+              \brief Current Adjustment Factor (seconds+subseconds) 
+              
+              - In time server mode, the adjustment factor is to compensate for drift over time
+                This is known as the "1Hz STCF adjustment value" and is applied continuously during server operation
+              
+              - In time client mode, the adjustment factor is a compensation for transit delay from the server
+                This is known as the "Time at tone delay" and is applied to every time at tone update
             </LongDescription>
           </Entry>
-          <Entry name="SubsecsSTCF" type="BASE_TYPES/uint32">
-            <LongDescription>
-              \cfetlmmnemonic  \TIME_STCFSUBSECS
-            </LongDescription>
-          </Entry>
-          <Entry name="AdjustmentFactor" type="SysTime" shortDescription="Time Delay (client) or 1Hz Adjustment (server)" />
         </EntryList>
       </ContainerDataType>
 
@@ -460,7 +462,7 @@
         </EntryList>
       </ContainerDataType>
 
-      <ContainerDataType name="1HzCmd" baseType="CFE_HDR/CommandHeader">
+      <ContainerDataType name="OneHzCmd" baseType="CFE_HDR/CommandHeader">
       </ContainerDataType>
 
       <ContainerDataType name="FakeToneCmd" baseType="CFE_HDR/CommandHeader">
@@ -843,8 +845,7 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating newly calculated STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating newly calculated STCF subseconds value
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating newly calculated STCF value
           - The #CFE_TIME_TIME_EID informational event message will be generated
 
           \par  Error Conditions
@@ -939,8 +940,7 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating new  STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating new  STCF subseconds value
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating new STCF value
           - The #CFE_TIME_STCF_EID informational event message will be generated
 
           \par  Error Conditions
@@ -1025,8 +1025,7 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating new STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating new STCF subseconds value
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating new STCF value
           - The #CFE_TIME_DELTA_EID informational event message will be generated
 
           \par  Error Conditions
@@ -1041,7 +1040,7 @@
           Inappropriately setting the clock may result in other sub-systems performing incorrect
           time based calculations.  The specific risk is dependent upon the behavior of those sub-systems.
 
-          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_ADD_1HZADJ_CC, #CFE_TIME_SUB_1HZADJ_CC
+          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_ADD_ONEHZADJ_CC, #CFE_TIME_SUB_ONEHZADJ_CC
         </LongDescription>
         <ConstraintSet>
           <ValueConstraint entry="Sec.FunctionCode" value="11" />
@@ -1067,8 +1066,7 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating new STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating new STCF subseconds value
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating new STCF value
           - The #CFE_TIME_DELTA_EID informational event message will be generated
 
           \par  Error Conditions
@@ -1083,7 +1081,7 @@
           Inappropriately setting the clock may result in other sub-systems performing incorrect
           time based calculations.  The specific risk is dependent upon the behavior of those sub-systems.
 
-          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_ADD_1HZADJ_CC, #CFE_TIME_SUB_1HZADJ_CC
+          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_ADD_ONEHZADJ_CC, #CFE_TIME_SUB_ONEHZADJ_CC
         </LongDescription>
         <ConstraintSet>
           <ValueConstraint entry="Sec.FunctionCode" value="12" />
@@ -1093,7 +1091,7 @@
         </EntryList>
       </ContainerDataType>
 
-      <ContainerDataType name="Add1HZAdjustmentCmd" baseType="CommandBase">
+      <ContainerDataType name="AddOneHzAdjustmentCmd" baseType="CommandBase">
         <LongDescription>
           \cfetimecmd  Add Delta to Spacecraft Time Correlation Factor each 1Hz
 
@@ -1124,22 +1122,21 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating new STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating new STCF subseconds value
-          - The #CFE_TIME_1HZ_EID informational event message will be generated
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating new STCF value
+          - The #CFE_TIME_ONEHZ_EID informational event message will be generated
 
           \par  Error Conditions
           - Platform receiving the command is not a Time Server
 
           Evidence of Failure may be found in the following telemetry:
           - \b \c \TIME_CMDEC - command error counter will increment
-          - Error specific event message will be issued (#CFE_TIME_1HZ_CFG_EID)
+          - Error specific event message will be issued (#CFE_TIME_ONEHZ_CFG_EID)
 
           \par  Criticality
           Inappropriately setting the clock may result in other sub-systems performing incorrect
           time based calculations.  The specific risk is dependent upon the behavior of those sub-systems.
 
-          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_SUB_1HZADJ_CC
+          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_SUB_ONEHZADJ_CC
         </LongDescription>
         <ConstraintSet>
           <ValueConstraint entry="Sec.FunctionCode" value="13" />
@@ -1149,7 +1146,7 @@
         </EntryList>
       </ContainerDataType>
 
-      <ContainerDataType name="Sub1HZAdjustmentCmd" baseType="CommandBase">
+      <ContainerDataType name="SubOneHzAdjustmentCmd" baseType="CommandBase">
         <LongDescription>
           \cfetimecmd  Subtract Delta from Spacecraft Time Correlation Factor each 1Hz
 
@@ -1180,22 +1177,21 @@
           Successful execution of this command may be verified with the
           following telemetry:
           - \b \c \TIME_CMDPC - command execution counter will increment
-          - \b \c \TIME_STCFSECS - Housekeeping Telemetry point indicating new STCF seconds value
-          - \b \c \TIME_STCFSUBSECS - Housekeeping Telemetry point indicating new STCF subseconds value
-          - The #CFE_TIME_1HZ_EID informational event message will be generated
+          - \b \c \TIME_STCF - Housekeeping Telemetry point indicating new STCF value
+          - The #CFE_TIME_ONEHZ_EID informational event message will be generated
 
           \par  Error Conditions
           - Platform receiving the command is not a Time Server
 
           Evidence of Failure may be found in the following telemetry:
           - \b \c \TIME_CMDEC - command error counter will increment
-          - Error specific event message will be issued (#CFE_TIME_1HZ_CFG_EID)
+          - Error specific event message will be issued (#CFE_TIME_ONEHZ_CFG_EID)
 
           \par  Criticality
           Inappropriately setting the clock may result in other sub-systems performing incorrect
           time based calculations.  The specific risk is dependent upon the behavior of those sub-systems.
 
-          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_ADD_1HZADJ_CC
+          \sa  #CFE_TIME_ADD_ADJUST_CC, #CFE_TIME_SUB_ADJUST_CC, #CFE_TIME_ADD_ONEHZADJ_CC
         </LongDescription>
         <ConstraintSet>
           <ValueConstraint entry="Sec.FunctionCode" value="14" />
@@ -1305,7 +1301,7 @@
           </Interface>
           <Interface name="ONEHZ_CMD" type="CFE_SB/Telecommand">
             <GenericTypeMapSet>
-              <GenericTypeMap name="TelecommandDataType" type="1HzCmd" />
+              <GenericTypeMap name="TelecommandDataType" type="OneHzCmd" />
             </GenericTypeMapSet>
           </Interface>
           <Interface name="DATA_CMD" type="CFE_SB/Telecommand">

@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -42,7 +42,7 @@
 /**
  * @brief Obtain an integer value correlating to an CFE configuration ID
  *
- * Retreives the integer value associated with the specified key.
+ * Retrieves the integer value associated with the specified key.
  *
  * If no value has been set, or the key is not valid, this returns 0.
  *
@@ -56,7 +56,7 @@ uint32 CFE_Config_GetValue(CFE_ConfigId_t ConfigId);
 /**
  * @brief Obtain a pointer value correlating to an CFE configuration ID
  *
- * Retreives the pointer value associated with the specified key.
+ * Retrieves the pointer value associated with the specified key.
  *
  * If no value has been set, or the key is not valid, this returns NULL.
  *
@@ -68,9 +68,24 @@ uint32 CFE_Config_GetValue(CFE_ConfigId_t ConfigId);
 const void *CFE_Config_GetObjPointer(CFE_ConfigId_t ConfigId);
 
 /**
+ * @brief Obtain an array correlating to an CFE configuration ID
+ *
+ * Retrieves the CFE_Config_ArrayValue_t value associated with the specified key.
+ * This combines an array length (number of elements) and a pointer to the first element.
+ *
+ * If no value has been set, or the key is not valid, this returns 0 / NULL.
+ *
+ * @param[in]   ConfigId  Configuration ID/Key to look up
+ *
+ * @return Value associated with key
+ * @retval NULL if key is not defined or not set
+ */
+CFE_Config_ArrayValue_t CFE_Config_GetArrayValue(CFE_ConfigId_t ConfigId);
+
+/**
  * @brief Obtain a string value correlating to an CFE configuration ID
  *
- * Retreives the string value associated with the specified key.
+ * Retrieves the string value associated with the specified key.
  *
  * If no value has been set, or the key is not valid, this returns the
  * special string "UNDEFINED"
@@ -87,7 +102,7 @@ const char *CFE_Config_GetString(CFE_ConfigId_t ConfigId);
 /**
  * @brief Obtain the name of a CFE configuration ID
  *
- * Retreives the printable name associated with the specified key.
+ * Retrieves the printable name associated with the specified key.
  *
  * @note  This function does not return NULL.
  *
@@ -118,5 +133,30 @@ CFE_ConfigId_t CFE_Config_GetIdByName(const char *Name);
  * @param[in]   Callback  User-supplied callback function to invoke for each ID
  */
 void CFE_Config_IterateAll(void *Arg, CFE_Config_Callback_t Callback);
+
+/**
+ * @brief Obtain the version string for a cFS component or app
+ *
+ * Assembles a standardized version string associated with the specified
+ * component/app.
+ *
+ * @param[in]   Buf         Buffer to place version string in. Will be populated
+ *                          with standard version string containing the provided
+                            parameters (i.e.:
+ *                          "cFE DEVELOPMENT BUILD equuleus-rc1+dev0 (Codename
+                            equuleus), Last Official Release: cFE 6.7.0"
+ * @param[in]   Size        Size of the provided buffer
+ * @param[in]   Component   Component for which to get version string
+ *                          (i.e. "cFE")
+ * @param[in]   SrcVersion  Source version identifier (i.e. "equuleus-rc1+dev0")
+ * @param[in]   CodeName    Code name for the build (i.e. "equuleus")
+ * @param[in]   LastOffcRel Last official release (i.e. "6.7.0")
+ */
+void CFE_Config_GetVersionString(char       *Buf,
+                                 size_t      Size,
+                                 const char *Component,
+                                 const char *SrcVersion,
+                                 const char *CodeName,
+                                 const char *LastOffcRel);
 
 #endif /* CFE_CONFIG_H */

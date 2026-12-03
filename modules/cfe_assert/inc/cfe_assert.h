@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -91,9 +91,16 @@ typedef void (*CFE_Assert_StatusCallback_t)(uint8 MessageType, const char *Prefi
 **        and integers may not be interchangeable with strict type checking.
 **
 ******************************************************************************/
-#define CFE_Assert_RESOURCEID_EQ(id1, id2)                                                                           \
-    UtAssert_GenericUnsignedCompare(CFE_RESOURCEID_TO_ULONG(id1), UtAssert_Compare_EQ, CFE_RESOURCEID_TO_ULONG(id2), \
-                                    UtAssert_Radix_HEX, __FILE__, __LINE__, "Resource ID Check: ", #id1, #id2)
+#define CFE_Assert_RESOURCEID_EQ(id1, id2)                        \
+    UtAssert_GenericUnsignedCompare(CFE_RESOURCEID_TO_ULONG(id1), \
+                                    UtAssert_Compare_EQ,          \
+                                    CFE_RESOURCEID_TO_ULONG(id2), \
+                                    UtAssert_Radix_HEX,           \
+                                    __FILE__,                     \
+                                    __LINE__,                     \
+                                    "Resource ID Check: ",        \
+                                    #id1,                         \
+                                    #id2)
 
 /*****************************************************************************/
 /**
@@ -122,9 +129,16 @@ typedef void (*CFE_Assert_StatusCallback_t)(uint8 MessageType, const char *Prefi
 **        and integers may not be interchangeable with strict type checking.
 **
 ******************************************************************************/
-#define CFE_Assert_MSGID_EQ(mid1, mid2)                                                                        \
-    UtAssert_GenericUnsignedCompare(CFE_SB_MsgIdToValue(mid1), UtAssert_Compare_EQ, CFE_SB_MsgIdToValue(mid2), \
-                                    UtAssert_Radix_HEX, __FILE__, __LINE__, "MsgId Check: ", #mid1, #mid2)
+#define CFE_Assert_MSGID_EQ(mid1, mid2)                        \
+    UtAssert_GenericUnsignedCompare(CFE_SB_MsgIdToValue(mid1), \
+                                    UtAssert_Compare_EQ,       \
+                                    CFE_SB_MsgIdToValue(mid2), \
+                                    UtAssert_Radix_HEX,        \
+                                    __FILE__,                  \
+                                    __LINE__,                  \
+                                    "MsgId Check: ",           \
+                                    #mid1,                     \
+                                    #mid2)
 
 /*****************************************************************************/
 /**
@@ -162,6 +176,23 @@ typedef void (*CFE_Assert_StatusCallback_t)(uint8 MessageType, const char *Prefi
 ** \returns Actual CFE_Status_t value from the call
 */
 #define CFE_Assert_STATUS_STORE(FN) CFE_Assert_Status_Store(FN, __FILE__, __LINE__, #FN)
+
+/**
+** \brief Check if the stored status matches a possible value
+**
+** Allows the caller to check the value from a previous invocation of CFE_Assert_STATUS_STORE()
+** without directly asserting on the value or changing test state.
+**
+** This may be useful in situations where a large volume of tests are being performed, such as
+** during performance or load testing, where reporting all "PASS" cases may add signficant
+** extra CPU usage and log volume, interfering with the result.  This macro can be followed
+** or combined with CFE_Assert_STATUS_MAY_BE / CFE_Assert_STATUS_MUST_BE to do actual reporting.
+
+** \sa #CFE_Assert_STATUS_STORE, #CFE_Assert_STATUS_MAY_BE, #CFE_Assert_STATUS_MUST_BE
+**
+** \returns Actual CFE_Status_t value from the call
+*/
+#define CFE_Assert_STATUS_SILENTCHECK(expected) CFE_Assert_Status_SilentCheck(expected)
 
 /*****************************************************************************/
 /**
@@ -334,8 +365,12 @@ void CFE_Assert_CloseLogFile(void);
 ** \returns Test pass status, returns true if status was successful, false if it failed.
 **
 ******************************************************************************/
-bool CFE_Assert_StatusCheck(CFE_Status_t Status, bool ExpectSuccess, UtAssert_CaseType_t CaseType, const char *File,
-                            uint32 Line, const char *Text);
+bool CFE_Assert_StatusCheck(CFE_Status_t        Status,
+                            bool                ExpectSuccess,
+                            UtAssert_CaseType_t CaseType,
+                            const char         *File,
+                            uint32              Line,
+                            const char         *Text);
 
 /*****************************************************************************/
 /**
@@ -358,6 +393,17 @@ bool CFE_Assert_StatusCheck(CFE_Status_t Status, bool ExpectSuccess, UtAssert_Ca
 CFE_Status_t CFE_Assert_Status_Store(CFE_Status_t Status, const char *File, uint32 Line, const char *Text);
 
 /**
+** \brief Helper function to silently check status of a previously stored result
+**
+** \par Description
+**        This helper function will check the status previously stored to a
+**        temporary holding area, but does not assert on it.
+**
+** \returns true if status code matched, false if it did not match.
+*/
+bool CFE_Assert_Status_SilentCheck(CFE_Status_t Status);
+
+/**
 ** \brief Helper function for nominal CFE calls with deferred check
 **
 ** \par Description
@@ -374,7 +420,10 @@ CFE_Status_t CFE_Assert_Status_Store(CFE_Status_t Status, const char *File, uint
 **
 ** \returns Test pass status, returns true if status was successful, false if it failed.
 */
-bool CFE_Assert_Status_DeferredCheck(CFE_Status_t Status, UtAssert_CaseType_t CaseType, const char *File, uint32 Line,
-                                     const char *Text);
+bool CFE_Assert_Status_DeferredCheck(CFE_Status_t        Status,
+                                     UtAssert_CaseType_t CaseType,
+                                     const char         *File,
+                                     uint32              Line,
+                                     const char         *Text);
 
 #endif /* CFE_ASSERT_H */

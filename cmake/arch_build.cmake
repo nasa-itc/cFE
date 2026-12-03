@@ -101,6 +101,17 @@ function(add_cfe_app APP_NAME APP_SRC_FILES)
   add_library(${APP_NAME} ${APPTYPE} ${APP_SRC_FILES} ${ARGN})
   target_link_libraries(${APP_NAME} core_api)
 
+  # If using "local" EDS linkage, then link the app with the EDS library here.
+  # Note that the linker will only pull in the compilation unit that actually
+  # resolves an undefined symbol, which in this case would be the app-specific
+  # DATATYPE_DB object if one is referenced at all.
+  #
+  # By linking with the respective application like this, the net result is that
+  # only the _referenced_ EDS DBs (i.e. those for loaded apps) are held in memory.
+  if (CFE_EDS_ENABLED AND CFE_EDS_LINK_MODE STREQUAL LOCAL)
+    target_link_libraries($(APP_NAME) cfe_edsdb_static)
+  endif()
+
   # An "install" step is only needed for dynamic/runtime loaded apps
   if (APP_DYNAMIC_TARGET_LIST)
     cfs_app_do_install(${APP_NAME} ${APP_DYNAMIC_TARGET_LIST})
@@ -190,7 +201,18 @@ endfunction(add_cfe_app_dependency)
 # of the target from targets.cmake and TABLE_FQNAME reflects the first
 # parameter to this function.
 #
+# The table tool must provide an implementation to use with add_cfe_tables().
+#
 function(add_cfe_tables TABLE_FQNAME TBL_DEFAULT_SRC_FILES)
+
+    # Just make this function a no-op if tables are not built with CFE
+    if (NOT CFE_BUILD_TABLES)
+      return()
+    endif()
+
+    if (NOT TBL_DEFAULT_SRC_FILES)
+      message(FATAL_ERROR "Table source file list is empty")
+    endif()
 
     get_filename_component(APP_NAME ${TABLE_FQNAME} NAME_WE)
 
@@ -213,23 +235,11 @@ function(add_cfe_tables TABLE_FQNAME TBL_DEFAULT_SRC_FILES)
 
     # If "TGTNAME" is set, then use it directly
     set(TABLE_TGTLIST ${TGTNAME})
-    set(TABLE_TEMPLATE "${CFE_SOURCE_DIR}/cmake/tables/table_rule_template.d.in")
-    set(TABLE_CMD_BASIC_OPTS
-      -DTEMPLATE_FILE="${TABLE_TEMPLATE}"
-      -DAPP_NAME="${APP_NAME}"
-    )
-
-    if (INSTALL_SUBDIR)
-      list(APPEND TABLE_CMD_BASIC_OPTS
-        -DINSTALL_SUBDIR="${INSTALL_SUBDIR}"
-      )
-    endif()
 
     if (TARGET ${APP_NAME}.table)
       if (NOT TABLE_TGTLIST)
         set (TABLE_TGTLIST ${TGTLIST_${APP_NAME}})
       endif()
-      set(TABLE_PARENT_TGT ${APP_NAME}.table)
     else()
       # The first parameter should match the name of an app that was
       # previously defined using "add_cfe_app".  If target-scope properties
@@ -242,108 +252,21 @@ function(add_cfe_tables TABLE_FQNAME TBL_DEFAULT_SRC_FILES)
       if (NOT TABLE_TGTLIST)
         set (TABLE_TGTLIST ${APP_STATIC_TARGET_LIST} ${APP_DYNAMIC_TARGET_LIST})
       endif()
-      # No (known) parent app, just use core_api in this case.  It will only get global-scope includes and defines.
-      set(TABLE_PARENT_TGT core_api)
     endif()
-
-    set(TABLE_GENSCRIPT "${CFE_SOURCE_DIR}/cmake/tables/generate_elf_table_rules.cmake")
 
     # The table source must be compiled using the same "include_directories"
     # as any other target, but it uses the "add_custom_command" so there is
     # no automatic way to do this (at least in the older cmakes)
     foreach(TGT ${TABLE_TGTLIST})
 
-      set(TABLE_CMD_TGT_OPTS
-        -DTARGET_NAME="${TGT}"
+      do_add_cfe_tables_impl("${TABLE_FQNAME}"
+        APP_NAME        "${APP_NAME}"
+        TARGET_NAME     "${TGT}"
+        INSTALL_SUBDIR  "${INSTALL_SUBDIR}"
+        ${TBL_DEFAULT_SRC_FILES} ${ARGN}
       )
 
-      set(TABLE_LIBNAME "tblobj_${TGT}_${TABLE_FQNAME}")
-      list(APPEND TABLE_CMD_TGT_OPTS "-DARCHIVE_FILE=\"$<TARGET_FILE:${TABLE_LIBNAME}>\"")
-
-      # Note that the TBL_DEFAULT_SRC_FILES is just a default - we now need
-      # to find the active source, which typically comes from the MISSION_DEFS dir.
-      # The TABLE_SELECTED_SRCS will become this list of active/selected source files
-      set(TABLE_SELECTED_SRCS)
-      foreach(TBL ${TBL_DEFAULT_SRC_FILES} ${ARGN})
-
-        # The file source basename (without directory or ext) should be the same as the table
-        # binary filename with a ".tbl" extension (this is the convention assumed by elf2cfetbl)
-        get_filename_component(TABLE_SRC_NEEDED ${TBL} NAME)
-        get_filename_component(TABLE_BASENAME   ${TBL} NAME_WE)
-
-
-        # Check if an override exists at the mission level (recommended practice)
-        # This allows a mission to implement a customized table without modifying
-        # the original - this also makes for easier merging/updating if needed.
-        # Note this path list is in reverse-priority order, and only a single file
-        # will be end up being selected.
-        cfe_locate_implementation_file(TBL_SRC "${TABLE_SRC_NEEDED}"
-          OPTIONAL
-          FALLBACK_FILE "${CMAKE_CURRENT_SOURCE_DIR}/${TBL}"
-          PREFIX ${TGT}
-          SUBDIR tables
-        )
-
-        list(APPEND TABLE_SELECTED_SRCS ${TBL_SRC})
-
-        if (TBL_SRC)
-          message(STATUS "Using ${TBL_SRC} as table definition for ${TABLE_BASENAME} on ${TGT}")
-        else()
-          message(FATAL_ERROR "No table definition for ${APP_NAME}.${TABLE_BASENAME} on ${TGT} found")
-        endif()
-
-        # Set a preprocessor macro so when the .c file is compiled it knows what its
-        # input and (by convention) output name is supposed to be.
-        if (TABLE_LIBNAME)
-          set_property(SOURCE "${TBL_SRC}" APPEND PROPERTY COMPILE_DEFINITIONS
-            CFE_TABLE_NAME=${TABLE_BASENAME}
-          )
-        endif()
-
-        # Note the table is not generated directly here, as it may require the native system compiler, so
-        # the call to the table tool (eds2cfetbl in this build) is deferred to the parent scope.  Instead, this
-        # generates a file that captures the state (include dirs, source files, targets) for use in a future step.
-        set(TABLE_RULEFILE "${MISSION_BINARY_DIR}/tables/${TGT}_${TABLE_FQNAME}.${TABLE_BASENAME}.d")
-        add_custom_command(
-          OUTPUT "${TABLE_RULEFILE}"
-          COMMAND ${CMAKE_COMMAND}
-            ${TABLE_CMD_BASIC_OPTS}
-            ${TABLE_CMD_TGT_OPTS}
-            -DOUTPUT_FILE="${TABLE_RULEFILE}"
-            -DTABLE_NAME="${TABLE_BASENAME}"
-            -DSOURCES="${TBL_SRC}"
-            -DOBJEXT="${CMAKE_C_OUTPUT_EXTENSION}"
-            -P "${TABLE_GENSCRIPT}"
-          WORKING_DIRECTORY
-            ${WORKING_DIRECTORY}
-          DEPENDS
-            ${TABLE_TEMPLATE}
-            ${TABLE_GENSCRIPT}
-            ${TABLE_PARENT_TGT}
-        )
-
-        # Add a custom target to generate the config file
-        add_custom_target(generate_table_${TGT}_${APP_NAME}_${TABLE_BASENAME}
-            DEPENDS "${TABLE_RULEFILE}" ${TABLE_LIBNAME}
-        )
-        add_dependencies(cfetables generate_table_${TGT}_${APP_NAME}_${TABLE_BASENAME})
-
-      endforeach()
-
-      if (TABLE_LIBNAME)
-        # NOTE: On newer CMake versions this should become an OBJECT library which makes this simpler.
-        # On older versions one may not reference the TARGET_OBJECTS property from the custom command.
-        # As a workaround this is built into a static library, and then the desired object is extracted
-        # before passing to elf2cfetbl.  It is roundabout but it works.
-        add_library(${TABLE_LIBNAME} STATIC EXCLUDE_FROM_ALL ${TABLE_SELECTED_SRCS})
-        target_compile_definitions(${TABLE_LIBNAME} PRIVATE
-          CFE_CPU_NAME=${TGT}
-        )
-        target_link_libraries(${TABLE_LIBNAME} ${TABLE_PARENT_TGT})
-      endif()
-
-    endforeach()
-
+    endforeach(TGT ${TABLE_TGTLIST})
 
 endfunction(add_cfe_tables)
 
@@ -394,24 +317,68 @@ endfunction(add_cfe_coverage_dependency)
 # The calling script may call target_link_libraries() (or other target functions)
 # to customize this target as needed.
 #
-function(add_cfe_coverage_test MODULE_NAME UNIT_NAME TESTCASE_SRC UT_SRCS)
+function(add_cfe_coverage_test MODULE_NAME)
+
+    cmake_parse_arguments(ADDCOVTEST_ARG "ALL" "UNIT_NAME" "TESTCASE_SOURCES;SUBJECT_SOURCES" ${ARGN})
+
+    # If not specified by keyword, then the unit name is the first positional argument (backward compatible)
+    if (NOT ADDCOVTEST_ARG_UNIT_NAME)
+      # If "ALL" keyword was specified, this becomes the unit name (again for backward compatibility)
+      if (ADDCOVTEST_ARG_ALL)
+        set(ADDCOVTEST_ARG_UNIT_NAME "ALL")
+      else(ADDCOVTEST_ARG_ALL)
+        list(GET ADDCOVTEST_ARG_UNPARSED_ARGUMENTS 0 ADDCOVTEST_ARG_UNIT_NAME)
+        list(REMOVE_AT ADDCOVTEST_ARG_UNPARSED_ARGUMENTS 0)
+      endif(ADDCOVTEST_ARG_ALL)
+    endif(NOT ADDCOVTEST_ARG_UNIT_NAME)
+
+    # If not specified by keyword, then the testcase source file is the next positional argument
+    # NOTE: If the positional (non keyword) syntax is used, then only one testcase source file is allowed.
+    if (NOT ADDCOVTEST_ARG_TESTCASE_SOURCES)
+      list(GET ADDCOVTEST_ARG_UNPARSED_ARGUMENTS 0 ADDCOVTEST_ARG_TESTCASE_SOURCES)
+      list(REMOVE_AT ADDCOVTEST_ARG_UNPARSED_ARGUMENTS 0)
+    endif(NOT ADDCOVTEST_ARG_TESTCASE_SOURCES)
+
+    # If not specified by keyword, then all remaining positional arguments are considered test subject source files
+    if (NOT ADDCOVTEST_ARG_SUBJECT_SOURCES)
+      set(ADDCOVTEST_ARG_SUBJECT_SOURCES ${ADDCOVTEST_ARG_UNPARSED_ARGUMENTS})
+    endif(NOT ADDCOVTEST_ARG_SUBJECT_SOURCES)
+
+    # Another small thing to avoid a common nuisance/annoyance when using relative paths
+    # The list of sources often comes from the FSW module and is relative to the module top level,
+    # but this function is usually invoked from a "ut-coverage" directory, and that breaks the paths.
+    set(SCRUBBED_SUBJECT_SOURCES)
+    foreach(SUBJECT_SRC ${ADDCOVTEST_ARG_SUBJECT_SOURCES})
+      if (IS_ABSOLUTE "${SUBJECT_SRC}" OR EXISTS "${SUBJECT_SRC}")
+        # Absolute paths are unambiguous already - always use these directly as is.
+        # OR - It is a relative path but it looks valid from this directory - also use it as is.
+        # Do nothing in this case - just pass through.
+      elseif(EXISTS "${PROJECT_SOURCE_DIR}/${SUBJECT_SRC}")
+        # The most common use case is when a list of relative paths was assembled in the project dir,
+        # but then used in a coverage testing subdirectory.  Adjust the path now to point to it.
+        # Keep it as a relative path though -- this results in a simpler build tree than absolute paths
+        file(RELATIVE_PATH SUBJECT_SRC ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/${SUBJECT_SRC}")
+      endif()
+
+      # Now add the scrubbed path to the list that will be used to create the UT subjects target
+      list(APPEND SCRUBBED_SUBJECT_SOURCES "${SUBJECT_SRC}")
+
+    endforeach()
+
 
     # A consistent name convention for all targets generated by this function
-    set(TEST_NAME "coverage-${MODULE_NAME}-${UNIT_NAME}")
+    set(TEST_NAME "coverage-${MODULE_NAME}-${ADDCOVTEST_ARG_UNIT_NAME}")
     set(OBJECT_TARGET "${TEST_NAME}-object")
     set(RUNNER_TARGET "${TEST_NAME}-testrunner")
 
     # Compile the source unit(s) under test as a separate library
     # This is done so that special coverage-specific compile flags can be used on these files
-    add_library(${OBJECT_TARGET} OBJECT
-        ${UT_SRCS} ${ARGN}
-    )
+    add_library(${OBJECT_TARGET} OBJECT ${SCRUBBED_SUBJECT_SOURCES})
+    target_compile_definitions(${OBJECT_TARGET} PRIVATE _UNIT_TEST_)
 
     # Apply the UT_COVERAGE_COMPILE_FLAGS to the units under test
     # This should enable coverage analysis on platforms that support this
-    target_compile_options(${OBJECT_TARGET} PRIVATE
-        ${UT_COVERAGE_COMPILE_FLAGS}
-    )
+    target_link_libraries(${OBJECT_TARGET} PRIVATE ut_coverage_compile)
 
     # Include the same set of include dirs/definitions that is used from the app target
     target_include_directories(${OBJECT_TARGET} PUBLIC
@@ -424,7 +391,7 @@ function(add_cfe_coverage_test MODULE_NAME UNIT_NAME TESTCASE_SRC UT_SRCS)
     # Compile a test runner application, which contains the
     # actual coverage test code (test cases) and the unit under test
     add_executable(${RUNNER_TARGET}
-        ${TESTCASE_SRC}
+        ${ADDCOVTEST_ARG_TESTCASE_SOURCES}
         $<TARGET_OBJECTS:${OBJECT_TARGET}>
     )
 
@@ -440,7 +407,7 @@ function(add_cfe_coverage_test MODULE_NAME UNIT_NAME TESTCASE_SRC UT_SRCS)
     # This is also linked with any other stub libraries needed,
     # as well as the UT assert framework
     target_link_libraries(${RUNNER_TARGET}
-        ${UT_COVERAGE_LINK_FLAGS}
+        ut_coverage_link
         ut_core_api_stubs
         ut_assert
     )
@@ -449,13 +416,13 @@ function(add_cfe_coverage_test MODULE_NAME UNIT_NAME TESTCASE_SRC UT_SRCS)
     # should have the same dependencies but on the stubs instead.
     get_target_property(MODULE_DEPENDENCIES ${MODULE_NAME} CFE_MODULE_DEPENDENCIES)
     if (MODULE_DEPENDENCIES)
-        add_cfe_coverage_dependency(${MODULE_NAME} ${UNIT_NAME} ${MODULE_DEPENDENCIES})
+        add_cfe_coverage_dependency(${MODULE_NAME} ${ADDCOVTEST_ARG_UNIT_NAME} ${MODULE_DEPENDENCIES})
     endif(MODULE_DEPENDENCIES)
 
     # Add it to the set of tests to run as part of "make test"
     add_test(${TEST_NAME} ${RUNNER_TARGET})
     foreach(TGT ${INSTALL_TARGET_LIST})
-        install(TARGETS ${RUNNER_TARGET} DESTINATION ${TGT}/${UT_INSTALL_SUBDIR})
+        install(TARGETS ${RUNNER_TARGET} DESTINATION ${TGT})
     endforeach()
 
 endfunction(add_cfe_coverage_test)
@@ -606,6 +573,80 @@ function(cfs_app_check_intf MODULE_NAME)
 endfunction(cfs_app_check_intf)
 
 
+##################################################################
+#
+# FUNCTION: setup_platform_msgids
+#
+# This is intended to support cases where MsgIDs for all apps
+# and modules are assigned in a single/unified header file
+#
+function(setup_platform_msgids)
+
+  set(PLATFORM_MSGID_HEADERFILE)
+
+  # In an EDS build, the msg IDs always come from EDS, there should not be a local msgids.h file
+  if (NOT CFE_EDS_ENABLED)
+
+    # Check for the presence of a platform-specific msgid file
+    # This uses cfe_locate_implementation_file() as this returns whether or not it found one
+    cfe_locate_implementation_file(PLATFORM_MSGID_HEADERFILE "msgids.h"
+      PREFIX ${BUILD_CONFIG} cfs
+      SUBDIR config
+    )
+
+    # If a top level file was found, then create a wrapper around it called "cfs_msgids.h"
+    # Note that at this point it could be a list
+    if (PLATFORM_MSGID_HEADERFILE)
+
+      set(TEMP_WRAPPER_FILE_CONTENT)
+      foreach(SELECTED_FILE ${PLATFORM_MSGID_HEADERFILE})
+        file(TO_NATIVE_PATH "${SELECTED_FILE}" SRC_NATIVE_PATH)
+        list(APPEND TEMP_WRAPPER_FILE_CONTENT "#include \"${SRC_NATIVE_PATH}\"\n")
+      endforeach()
+
+      # Generate a header file
+      generate_c_headerfile("${CMAKE_BINARY_DIR}/inc/cfs_msgids.h" ${TEMP_WRAPPER_FILE_CONTENT})
+      unset(TEMP_WRAPPER_FILE_CONTENT)
+
+      # From here on use the wrapper file
+      set(PLATFORM_MSGID_HEADERFILE "cfs_msgids.h")
+
+    endif(PLATFORM_MSGID_HEADERFILE)
+
+  endif(NOT CFE_EDS_ENABLED)
+
+  # Finally, export a CFGFILE_SRC variable for each of the deps
+  # This should make each respective "mission_build" create a wrapper
+  # that points directly at this global file, ignoring the default
+  if (PLATFORM_MSGID_HEADERFILE)
+
+    # Historically there has been a cfe_msgids.h defined at the core api level
+    # be sure to include this in the export list
+    set (OUTPUT_VAR_LIST
+      CORE_API_CFGFILE_SRC_cfe_msgids
+    )
+
+    # Slight inconsistency: for CFE core components, the cfe_ prefix is omitted in DEP_NAME
+    # To make this work without major impact, add it back in here
+    foreach(DEP_NAME ${MISSION_CORE_MODULES})
+      string(TOUPPER "${DEP_NAME}_CFGFILE_SRC" CFGSRC)
+      list(APPEND OUTPUT_VAR_LIST ${CFGSRC}_cfe_${DEP_NAME}_msgids)
+    endforeach(DEP_NAME ${MISSION_CORE_MODULES})
+
+    foreach(DEP_NAME ${MISSION_APPS})
+      string(TOUPPER "${DEP_NAME}_CFGFILE_SRC" CFGSRC)
+      list(APPEND OUTPUT_VAR_LIST ${CFGSRC}_${DEP_NAME}_msgids)
+    endforeach(DEP_NAME ${MISSION_APPS})
+
+    # This is the actual export to parent scope
+    foreach(VAR_NAME ${OUTPUT_VAR_LIST})
+      set(${VAR_NAME} ${PLATFORM_MSGID_HEADERFILE} PARENT_SCOPE)
+    endforeach(VAR_NAME ${OUTPUT_VAR_LIST})
+
+  endif (PLATFORM_MSGID_HEADERFILE)
+
+endfunction(setup_platform_msgids)
+
 
 
 ##################################################################
@@ -620,6 +661,12 @@ function(prepare)
   # all generated table files will be added as dependencies to this target
   add_custom_target(cfetables)
 
+  # The table tool must provide an implementation to use with add_cfe_tables().
+  # this is determined by the CFS_TABLETOOL_SCRIPT_DIR that must be exported
+  # from the parent build.
+  #
+  include(${CFS_TABLETOOL_SCRIPT_DIR}/add_cfe_tables_impl.cmake)
+
   # Choose the configuration file to use for OSAL on this system
   set(OSAL_CONFIGURATION_FILE)
   foreach(CONFIG ${BUILD_CONFIG_${TARGETSYSTEM}} ${OSAL_SYSTEM_OSCONFIG})
@@ -629,6 +676,16 @@ function(prepare)
   endforeach()
   list(REVERSE OSAL_CONFIGURATION_FILE)
   set(OSAL_CONFIGURATION_FILE ${OSAL_CONFIGURATION_FILE} PARENT_SCOPE)
+
+  # Choose the configuration file to use for PSP on this system
+  set(PSP_CONFIGURATION_FILE)
+  foreach(CONFIG ${BUILD_CONFIG_${TARGETSYSTEM}} ${PSP_SYSTEM_PSPCONFIG})
+    if (EXISTS "${MISSION_DEFS}/${CONFIG}_pspconfig.cmake")
+      list(APPEND PSP_CONFIGURATION_FILE "${MISSION_DEFS}/${CONFIG}_pspconfig.cmake")
+    endif()
+  endforeach()
+  list(REVERSE PSP_CONFIGURATION_FILE)
+  set(PSP_CONFIGURATION_FILE ${PSP_CONFIGURATION_FILE} PARENT_SCOPE)
 
   # Allow sources to "ifdef" certain things if running on simulated hardware
   # This should be used sparingly, typically to fake access to hardware that is not present
@@ -657,6 +714,9 @@ function(prepare)
   set(BUILD_CONFIG ${BUILD_CONFIG_${TARGETSYSTEM}})
   list(REMOVE_AT BUILD_CONFIG 0)
   set(BUILD_CONFIG ${BUILD_CONFIG} PARENT_SCOPE)
+
+  # Check if the user has provided a platform-specific "msgids.h" file and set up a wrapper to it
+  setup_platform_msgids()
 
   # Pull in any application-specific platform-scope configuration
   # This may include user configuration files such as cfe_platform_cfg.h,
@@ -746,7 +806,6 @@ function(process_arch SYSVAR)
     endif()
   endforeach()
 
-
   # Add all core modules
   # The osal is handled explicitly (above) since this has special extra config
   foreach(DEP ${MISSION_CORE_INTERFACES} ${MISSION_CORE_MODULES})
@@ -820,7 +879,7 @@ function(process_arch SYSVAR)
       if (FILESRC)
         # In case the file is a symlink, follow it to get to the actual file
         get_filename_component(FILESRC "${FILESRC}" REALPATH)
-        message("NOTE: Selected ${FILESRC} as source for ${INSTFILE} on ${TGTNAME}")
+        message(STATUS "NOTE: Selected ${FILESRC} as source for ${INSTFILE} on ${TGTNAME}")
         install(FILES ${FILESRC} DESTINATION ${TGTNAME}/${INSTALL_SUBDIR} RENAME ${INSTFILE})
       else(FILESRC)
         message("WARNING: Install file ${INSTFILE} for ${TGTNAME} not found")

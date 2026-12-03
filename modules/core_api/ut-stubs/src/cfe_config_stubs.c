@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -27,6 +27,22 @@
 
 void UT_DefaultHandler_CFE_Config_GetObjPointer(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_Config_GetString(void *, UT_EntryKey_t, const UT_StubContext_t *);
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for CFE_Config_GetArrayValue()
+ * ----------------------------------------------------
+ */
+CFE_Config_ArrayValue_t CFE_Config_GetArrayValue(CFE_ConfigId_t ConfigId)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_Config_GetArrayValue, CFE_Config_ArrayValue_t);
+
+    UT_GenStub_AddParam(CFE_Config_GetArrayValue, CFE_ConfigId_t, ConfigId);
+
+    UT_GenStub_Execute(CFE_Config_GetArrayValue, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(CFE_Config_GetArrayValue, CFE_Config_ArrayValue_t);
+}
 
 /*
  * ----------------------------------------------------
@@ -106,6 +122,28 @@ uint32 CFE_Config_GetValue(CFE_ConfigId_t ConfigId)
     UT_GenStub_Execute(CFE_Config_GetValue, Basic, NULL);
 
     return UT_GenStub_GetReturnValue(CFE_Config_GetValue, uint32);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for CFE_Config_GetVersionString()
+ * ----------------------------------------------------
+ */
+void CFE_Config_GetVersionString(char       *Buf,
+                                 size_t      Size,
+                                 const char *Component,
+                                 const char *SrcVersion,
+                                 const char *CodeName,
+                                 const char *LastOffcRel)
+{
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, char *, Buf);
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, size_t, Size);
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, const char *, Component);
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, const char *, SrcVersion);
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, const char *, CodeName);
+    UT_GenStub_AddParam(CFE_Config_GetVersionString, const char *, LastOffcRel);
+
+    UT_GenStub_Execute(CFE_Config_GetVersionString, Basic, NULL);
 }
 
 /*

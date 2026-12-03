@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -26,18 +26,24 @@
 #include "utgenstub.h"
 
 void UT_DefaultHandler_CFE_SB_AllocateMessageBuffer(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_CmdTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_CreatePipe(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_DeletePipe(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_GetPipeIdByName(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_GetPipeName(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_GetUserData(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_GetUserDataLength(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_GlobalCmdTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_GlobalTlmTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_IsValidMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_LocalCmdTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_LocalTlmTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_MessageStringGet(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_MessageStringSet(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_ReceiveBuffer(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_SetUserDataLength(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_TimeStampMsg(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_CFE_SB_TlmTopicIdToMsgId(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_TransmitBuffer(void *, UT_EntryKey_t, const UT_StubContext_t *);
 void UT_DefaultHandler_CFE_SB_TransmitMsg(void *, UT_EntryKey_t, const UT_StubContext_t *);
 
@@ -55,6 +61,23 @@ CFE_SB_Buffer_t *CFE_SB_AllocateMessageBuffer(size_t MsgSize)
     UT_GenStub_Execute(CFE_SB_AllocateMessageBuffer, Basic, UT_DefaultHandler_CFE_SB_AllocateMessageBuffer);
 
     return UT_GenStub_GetReturnValue(CFE_SB_AllocateMessageBuffer, CFE_SB_Buffer_t *);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for CFE_SB_CmdTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_CmdTopicIdToMsgId(uint16 TopicId, uint16 InstanceNum)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_CmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_CmdTopicIdToMsgId, uint16, TopicId);
+    UT_GenStub_AddParam(CFE_SB_CmdTopicIdToMsgId, uint16, InstanceNum);
+
+    UT_GenStub_Execute(CFE_SB_CmdTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_CmdTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_CmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
 }
 
 /*
@@ -177,6 +200,38 @@ size_t CFE_SB_GetUserDataLength(const CFE_MSG_Message_t *MsgPtr)
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for CFE_SB_GlobalCmdTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_GlobalCmdTopicIdToMsgId(uint16 TopicId)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_GlobalCmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_GlobalCmdTopicIdToMsgId, uint16, TopicId);
+
+    UT_GenStub_Execute(CFE_SB_GlobalCmdTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_GlobalCmdTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_GlobalCmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for CFE_SB_GlobalTlmTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_GlobalTlmTopicIdToMsgId(uint16 TopicId)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_GlobalTlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_GlobalTlmTopicIdToMsgId, uint16, TopicId);
+
+    UT_GenStub_Execute(CFE_SB_GlobalTlmTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_GlobalTlmTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_GlobalTlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for CFE_SB_IsValidMsgId()
  * ----------------------------------------------------
  */
@@ -193,11 +248,46 @@ bool CFE_SB_IsValidMsgId(CFE_SB_MsgId_t MsgId)
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for CFE_SB_LocalCmdTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_LocalCmdTopicIdToMsgId(uint16 TopicId)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_LocalCmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_LocalCmdTopicIdToMsgId, uint16, TopicId);
+
+    UT_GenStub_Execute(CFE_SB_LocalCmdTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_LocalCmdTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_LocalCmdTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for CFE_SB_LocalTlmTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_LocalTlmTopicIdToMsgId(uint16 TopicId)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_LocalTlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_LocalTlmTopicIdToMsgId, uint16, TopicId);
+
+    UT_GenStub_Execute(CFE_SB_LocalTlmTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_LocalTlmTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_LocalTlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for CFE_SB_MessageStringGet()
  * ----------------------------------------------------
  */
-int32 CFE_SB_MessageStringGet(char *DestStringPtr, const char *SourceStringPtr, const char *DefaultString,
-                              size_t DestMaxSize, size_t SourceMaxSize)
+int32 CFE_SB_MessageStringGet(char       *DestStringPtr,
+                              const char *SourceStringPtr,
+                              const char *DefaultString,
+                              size_t      DestMaxSize,
+                              size_t      SourceMaxSize)
 {
     UT_GenStub_SetupReturnBuffer(CFE_SB_MessageStringGet, int32);
 
@@ -217,8 +307,10 @@ int32 CFE_SB_MessageStringGet(char *DestStringPtr, const char *SourceStringPtr, 
  * Generated stub function for CFE_SB_MessageStringSet()
  * ----------------------------------------------------
  */
-int32 CFE_SB_MessageStringSet(char *DestStringPtr, const char *SourceStringPtr, size_t DestMaxSize,
-                              size_t SourceMaxSize)
+int32 CFE_SB_MessageStringSet(char       *DestStringPtr,
+                              const char *SourceStringPtr,
+                              size_t      DestMaxSize,
+                              size_t      SourceMaxSize)
 {
     UT_GenStub_SetupReturnBuffer(CFE_SB_MessageStringSet, int32);
 
@@ -381,15 +473,32 @@ void CFE_SB_TimeStampMsg(CFE_MSG_Message_t *MsgPtr)
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for CFE_SB_TlmTopicIdToMsgId()
+ * ----------------------------------------------------
+ */
+CFE_SB_MsgId_Atom_t CFE_SB_TlmTopicIdToMsgId(uint16 TopicId, uint16 InstanceNum)
+{
+    UT_GenStub_SetupReturnBuffer(CFE_SB_TlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+
+    UT_GenStub_AddParam(CFE_SB_TlmTopicIdToMsgId, uint16, TopicId);
+    UT_GenStub_AddParam(CFE_SB_TlmTopicIdToMsgId, uint16, InstanceNum);
+
+    UT_GenStub_Execute(CFE_SB_TlmTopicIdToMsgId, Basic, UT_DefaultHandler_CFE_SB_TlmTopicIdToMsgId);
+
+    return UT_GenStub_GetReturnValue(CFE_SB_TlmTopicIdToMsgId, CFE_SB_MsgId_Atom_t);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for CFE_SB_TransmitBuffer()
  * ----------------------------------------------------
  */
-CFE_Status_t CFE_SB_TransmitBuffer(CFE_SB_Buffer_t *BufPtr, bool UpdateHeader)
+CFE_Status_t CFE_SB_TransmitBuffer(CFE_SB_Buffer_t *BufPtr, bool IsOrigination)
 {
     UT_GenStub_SetupReturnBuffer(CFE_SB_TransmitBuffer, CFE_Status_t);
 
     UT_GenStub_AddParam(CFE_SB_TransmitBuffer, CFE_SB_Buffer_t *, BufPtr);
-    UT_GenStub_AddParam(CFE_SB_TransmitBuffer, bool, UpdateHeader);
+    UT_GenStub_AddParam(CFE_SB_TransmitBuffer, bool, IsOrigination);
 
     UT_GenStub_Execute(CFE_SB_TransmitBuffer, Basic, UT_DefaultHandler_CFE_SB_TransmitBuffer);
 
@@ -401,12 +510,12 @@ CFE_Status_t CFE_SB_TransmitBuffer(CFE_SB_Buffer_t *BufPtr, bool UpdateHeader)
  * Generated stub function for CFE_SB_TransmitMsg()
  * ----------------------------------------------------
  */
-CFE_Status_t CFE_SB_TransmitMsg(const CFE_MSG_Message_t *MsgPtr, bool UpdateHeader)
+CFE_Status_t CFE_SB_TransmitMsg(const CFE_MSG_Message_t *MsgPtr, bool IsOrigination)
 {
     UT_GenStub_SetupReturnBuffer(CFE_SB_TransmitMsg, CFE_Status_t);
 
     UT_GenStub_AddParam(CFE_SB_TransmitMsg, const CFE_MSG_Message_t *, MsgPtr);
-    UT_GenStub_AddParam(CFE_SB_TransmitMsg, bool, UpdateHeader);
+    UT_GenStub_AddParam(CFE_SB_TransmitMsg, bool, IsOrigination);
 
     UT_GenStub_Execute(CFE_SB_TransmitMsg, Basic, UT_DefaultHandler_CFE_SB_TransmitMsg);
 

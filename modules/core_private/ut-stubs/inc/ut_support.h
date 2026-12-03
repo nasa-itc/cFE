@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -102,10 +102,37 @@ typedef struct
 {
     CFE_SB_MsgId_t MsgId;
     uint16         SnapshotOffset;
-    uint16         SnapshotSize;
+    size_t         SnapshotSize;
     uint16         Count;
-    void *         SnapshotBuffer;
+    void          *SnapshotBuffer;
 } UT_SoftwareBusSnapshot_Entry_t;
+
+/**
+ * Style of message dispatch to perform
+ */
+typedef enum
+{
+    /**
+     * If method is set to NONE, then no dispatch will be set up.
+     * This can be used to e.g. check error paths but not actual message handling.
+     */
+    UT_TaskPipeDispatchMethod_NONE,
+
+    /**
+     * If method is set to MSG_ID_CC, then no dispatch will be set up based on the
+     * MsgID value and command code.  This is the traditional method and works with
+     * task pipe implementations that utilize a local switch() statement.
+     */
+    UT_TaskPipeDispatchMethod_MSG_ID_CC,
+
+    /**
+     * If method is set to TABLE_OFFSET, then no dispatch will be set up based on the
+     * offset into a dispatch table.  This is the EDS method and works with
+     * task pipe implementations that perform message dispatch via a table lookup.
+     */
+    UT_TaskPipeDispatchMethod_TABLE_OFFSET
+
+} UT_TaskPipeDispatchMethod_t;
 
 /*
  * Information to identify a message in the "Task Pipe"
@@ -123,9 +150,23 @@ typedef struct
 typedef struct
 {
     /**
+     * Method of dispatch to use.
+     * This should match how the source was compiled,
+     * and it controls how the stubs are configured.
+     */
+    UT_TaskPipeDispatchMethod_t Method;
+
+    /**
      * Invoke the handler for this MsgID
+     * This is only used/relevant when Method is set to MSG_ID_CC
      */
     CFE_SB_MsgId_t MsgId;
+
+    /**
+     * Offset of handler function to invoke
+     * This is only used/relevant when Method is set to TABLE_OFFSET
+     */
+    int32 TableOffset;
 
     /**
      * Specifies the sub-command to invoke
@@ -133,7 +174,27 @@ typedef struct
      * set to zero in this case).
      */
     CFE_MSG_FcnCode_t CommandCode;
+
+    /**
+     * Set nonzero to indicate a code to be returned from dispatcher.
+     * This may be relevant for any dispatch method
+     */
+    CFE_Status_t DispatchError;
+
+    /**
+     * Expected size of the message being handled
+     */
+    size_t NominalMsgSize;
+
 } UT_TaskPipeDispatchId_t;
+
+/*
+ * The following macros set certain fields inside the UT_TaskPipeDispatchId_t
+ * They can be combined as needed for various situations
+ */
+#define UT_TPD_SETSIZE(cmd) .NominalMsgSize = sizeof(cmd##_t)
+#define UT_TPD_SETCC(cc)    .CommandCode = cc
+#define UT_TPD_SETERR(err)  .DispatchError = err
 
 /*
 ** Functions
@@ -229,8 +290,9 @@ void UT_ResetPoolBufferIndex(void);
 ** \returns
 **        This function does not return a value.
 ******************************************************************************/
-void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq, CFE_MSG_Size_t MsgSize,
-                              bool ExpectFailureEvent);
+void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq,
+                              CFE_MSG_Size_t                 MsgSize,
+                              bool                           ExpectFailureEvent);
 
 /*****************************************************************************/
 /**
@@ -252,8 +314,10 @@ void UT_SetupBasicMsgDispatch(const UT_TaskPipeDispatchId_t *DispatchReq, CFE_MS
 ** \returns
 **        This function does not return a value.
 ******************************************************************************/
-void UT_CallTaskPipe(void (*TaskPipeFunc)(const CFE_SB_Buffer_t *), const CFE_MSG_Message_t *MsgPtr, size_t MsgSize,
-                     UT_TaskPipeDispatchId_t DispatchId);
+void UT_CallTaskPipe(void (*TaskPipeFunc)(const CFE_SB_Buffer_t *),
+                     const CFE_MSG_Message_t *MsgPtr,
+                     size_t                   MsgSize,
+                     UT_TaskPipeDispatchId_t  DispatchId);
 
 /*****************************************************************************/
 /**
@@ -333,7 +397,7 @@ void UT_SetStatusBSPResetArea(int32 status, uint32 Signature, uint32 ClockSignal
 **        This function does not return a value.
 **
 ******************************************************************************/
-void UT_SetReadBuffer(void *Buff, int NumBytes);
+void UT_SetReadBuffer(void *Buff, size_t NumBytes);
 
 /*****************************************************************************/
 /**
@@ -353,7 +417,7 @@ void UT_SetReadBuffer(void *Buff, int NumBytes);
 **        This function does not return a value.
 **
 ******************************************************************************/
-void UT_SetReadHeader(void *Hdr, int NumBytes);
+void UT_SetReadHeader(void *Hdr, size_t NumBytes);
 
 /*****************************************************************************/
 /**
@@ -393,7 +457,7 @@ void UT_SetDummyFuncRtn(int Return);
 ** \sa
 **
 ******************************************************************************/
-void UT_SetSizeofESResetArea(int32 Size);
+void UT_SetSizeofESResetArea(size_t Size);
 
 /*****************************************************************************/
 /**
@@ -411,7 +475,7 @@ void UT_SetSizeofESResetArea(int32 Size);
 **        This function does not return a value.
 **
 ******************************************************************************/
-uint8 *UT_SetCDSSize(int32 Size);
+uint8 *UT_SetCDSSize(size_t Size);
 
 /*****************************************************************************/
 /**
@@ -586,8 +650,11 @@ CFE_ES_ResetData_t *UT_GetResetDataPtr(void);
 ** \returns Test pass status, returns true if status was successful, false if it failed.
 **
 ******************************************************************************/
-bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t Status, UtAssert_CaseType_t CaseType, const char *File, uint32 Line,
-                                    const char *Text);
+bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t        Status,
+                                    UtAssert_CaseType_t CaseType,
+                                    const char         *File,
+                                    uint32              Line,
+                                    const char         *Text);
 
 /*****************************************************************************/
 /**
@@ -605,7 +672,10 @@ bool CFE_UtAssert_SuccessCheck_Impl(CFE_Status_t Status, UtAssert_CaseType_t Cas
 ** \returns Test pass status, returns true if status was successful, false if it failed.
 **
 ******************************************************************************/
-bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, const char *Desc,
+bool CFE_UtAssert_MessageCheck_Impl(bool        Status,
+                                    const char *File,
+                                    uint32      Line,
+                                    const char *Desc,
                                     const char *FormatString);
 
 /*****************************************************************************/
@@ -651,9 +721,16 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
 **        None
 **
 ******************************************************************************/
-#define CFE_UtAssert_EVENTCOUNT(EXP)                                                                                   \
-    UtAssert_GenericUnsignedCompare(UT_GetNumEventsSent(), UtAssert_Compare_EQ, EXP, UtAssert_Radix_DECIMAL, __FILE__, \
-                                    __LINE__, "Event Count: ", "Sent", "Expected")
+#define CFE_UtAssert_EVENTCOUNT(EXP)                        \
+    UtAssert_GenericUnsignedCompare(UT_GetNumEventsSent(),  \
+                                    UtAssert_Compare_EQ,    \
+                                    EXP,                    \
+                                    UtAssert_Radix_DECIMAL, \
+                                    __FILE__,               \
+                                    __LINE__,               \
+                                    "Event Count: ",        \
+                                    "Sent",                 \
+                                    "Expected")
 
 /*****************************************************************************/
 /**
@@ -669,9 +746,16 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
 ** \sa #CFE_UtAssert_EVENTNOTSENT
 **
 ******************************************************************************/
-#define CFE_UtAssert_EVENTSENT(EVT)                                                                            \
-    UtAssert_GenericUnsignedCompare(UT_EventIsInHistory(EVT), UtAssert_Compare_NEQ, 0, UtAssert_Radix_DECIMAL, \
-                                    __FILE__, __LINE__, "Event Generated: ", #EVT, "")
+#define CFE_UtAssert_EVENTSENT(EVT)                           \
+    UtAssert_GenericUnsignedCompare(UT_EventIsInHistory(EVT), \
+                                    UtAssert_Compare_NEQ,     \
+                                    0,                        \
+                                    UtAssert_Radix_DECIMAL,   \
+                                    __FILE__,                 \
+                                    __LINE__,                 \
+                                    "Event Generated: ",      \
+                                    #EVT,                     \
+                                    "")
 
 /*****************************************************************************/
 /**
@@ -688,9 +772,16 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
 ** \sa #CFE_UtAssert_EVENTSENT
 **
 ******************************************************************************/
-#define CFE_UtAssert_EVENTNOTSENT(EVT)                                                                        \
-    UtAssert_GenericUnsignedCompare(UT_EventIsInHistory(EVT), UtAssert_Compare_EQ, 0, UtAssert_Radix_DECIMAL, \
-                                    __FILE__, __LINE__, "Event Not Generated: ", #EVT, "")
+#define CFE_UtAssert_EVENTNOTSENT(EVT)                        \
+    UtAssert_GenericUnsignedCompare(UT_EventIsInHistory(EVT), \
+                                    UtAssert_Compare_EQ,      \
+                                    0,                        \
+                                    UtAssert_Radix_DECIMAL,   \
+                                    __FILE__,                 \
+                                    __LINE__,                 \
+                                    "Event Not Generated: ",  \
+                                    #EVT,                     \
+                                    "")
 
 /*****************************************************************************/
 /**
@@ -749,9 +840,16 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
 **        and integers may not be interchangeable with strict type checking.
 **
 ******************************************************************************/
-#define CFE_UtAssert_RESOURCEID_EQ(id1, id2)                                                                         \
-    UtAssert_GenericUnsignedCompare(CFE_RESOURCEID_TO_ULONG(id1), UtAssert_Compare_EQ, CFE_RESOURCEID_TO_ULONG(id2), \
-                                    UtAssert_Radix_HEX, __FILE__, __LINE__, "Resource ID Check: ", #id1, #id2)
+#define CFE_UtAssert_RESOURCEID_EQ(id1, id2)                      \
+    UtAssert_GenericUnsignedCompare(CFE_RESOURCEID_TO_ULONG(id1), \
+                                    UtAssert_Compare_EQ,          \
+                                    CFE_RESOURCEID_TO_ULONG(id2), \
+                                    UtAssert_Radix_HEX,           \
+                                    __FILE__,                     \
+                                    __LINE__,                     \
+                                    "Resource ID Check: ",        \
+                                    #id1,                         \
+                                    #id2)
 
 /*****************************************************************************/
 /**
@@ -765,8 +863,43 @@ bool CFE_UtAssert_MessageCheck_Impl(bool Status, const char *File, uint32 Line, 
 **        and integers may not be interchangeable with strict type checking.
 **
 ******************************************************************************/
-#define CFE_UtAssert_MSGID_EQ(mid1, mid2)                                                                      \
-    UtAssert_GenericUnsignedCompare(CFE_SB_MsgIdToValue(mid1), UtAssert_Compare_EQ, CFE_SB_MsgIdToValue(mid2), \
-                                    UtAssert_Radix_HEX, __FILE__, __LINE__, "MsgId Check: ", #mid1, #mid2)
+#define CFE_UtAssert_MSGID_EQ(mid1, mid2)                      \
+    UtAssert_GenericUnsignedCompare(CFE_SB_MsgIdToValue(mid1), \
+                                    UtAssert_Compare_EQ,       \
+                                    CFE_SB_MsgIdToValue(mid2), \
+                                    UtAssert_Radix_HEX,        \
+                                    __FILE__,                  \
+                                    __LINE__,                  \
+                                    "MsgId Check: ",           \
+                                    #mid1,                     \
+                                    #mid2)
+
+/*****************************************************************************/
+/**
+** \brief Generic function to check CFE HK TLM counter
+**
+** \par Description
+**        A function that checks a TLM counter against an expected value
+**        Each call to this increments the expected value by 1
+**
+** \par Assumptions, External Events, and Notes:
+**
+******************************************************************************/
+bool CFE_UtAssert_VerifyTlmCounterImpl(uint8 *Count, const char *File, uint32 Line, const char *Text);
+
+/*****************************************************************************/
+/**
+** \brief Macro to check for TLM counter increment
+**
+** \par Description
+**        Invokes CFE_UtAssert_VerifyTlmCounterImpl() to verify that the passed-in
+**        counter was incremented during the last call.
+**
+** \par Assumptions, External Events, and Notes:
+**        Each use of this macro is assumed to increment the subject counter by one.
+**        For this to work, every test that increments the counter must be checked.
+**
+******************************************************************************/
+#define CFE_UtAssert_COUNTER_INCR(x) CFE_UtAssert_VerifyTlmCounterImpl(&(x), __FILE__, __LINE__, #x)
 
 #endif /* UT_SUPPORT_H */

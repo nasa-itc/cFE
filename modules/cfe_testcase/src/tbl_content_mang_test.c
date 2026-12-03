@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -55,25 +55,25 @@ static const char TESTTBL_PARTIAL_FILE[] =
 
 void TestLoad(void)
 {
-    CFE_TBL_Handle_t  BadTblHandle;
-    const char *      BadTblName = "BadTableName";
-    CFE_TBL_Handle_t  DumpTblHandle;
-    const char *      DumpTblName = "DumpOnlyTable";
-    CFE_TBL_Handle_t  SharedTblHandle;
-    const char *      SharedTblName = CFE_FT_Global.RegisteredTblName;
-    TBL_TEST_Table_t  TestTable     = {0xd00d, 0xdad};
-    TBL_TEST_Table_t *TablePtr;
-    CFE_TBL_Handle_t  OtherHandle;
-    void *            TempPtr;
+    CFE_TBL_Handle_t      BadTblHandle;
+    const char           *BadTblName = "BadTableName";
+    CFE_TBL_Handle_t      DumpTblHandle;
+    const char           *DumpTblName = "DumpOnlyTable";
+    CFE_TBL_Handle_t      SharedTblHandle;
+    const char           *SharedTblName = CFE_FT_Global.RegisteredTblName;
+    CFE_TEST_TestTable_t  TestTable     = { 0xd00d, 0xdad };
+    CFE_TEST_TestTable_t *TablePtr;
+    CFE_TBL_Handle_t      OtherHandle;
+    void                 *TempPtr;
 
     UtPrintf("Testing: CFE_TBL_Load");
 
     UtAssert_INT32_EQ(
-        CFE_TBL_Register(&BadTblHandle, BadTblName, sizeof(TBL_TEST_Table_t), CFE_TBL_OPT_DBL_BUFFER, NULL),
+        CFE_TBL_Register(&BadTblHandle, BadTblName, sizeof(CFE_TEST_TestTable_t), CFE_TBL_OPT_DBL_BUFFER, NULL),
         CFE_SUCCESS);
 
     /* Create a second table handle, to keep things interesting */
-    UtAssert_INT32_EQ(CFE_TBL_Register(&OtherHandle, TESTTBL_OTHER_NAME, sizeof(TBL_TEST_Table_t), 0, NULL),
+    UtAssert_INT32_EQ(CFE_TBL_Register(&OtherHandle, TESTTBL_OTHER_NAME, sizeof(CFE_TEST_TestTable_t), 0, NULL),
                       CFE_SUCCESS);
 
     /* Some basic failure checks */
@@ -94,8 +94,8 @@ void TestLoad(void)
                       CFE_TBL_ERR_PARTIAL_LOAD);
 
     /* Load from short file (offset 0, but incomplete, also before any successful load) */
-    /* In the current TBL implementation, this actually returns SUCCESS here (which is misleading) */
-    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_SHORT_FILE), CFE_SUCCESS);
+    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_SHORT_FILE),
+                      CFE_TBL_WARN_SHORT_FILE);
 
     /* NOTE: _NOT_ checking content after above; although it returned a success code, it is not well defined
      * as to what the content will be because the data was never fully loaded yet */
@@ -160,7 +160,8 @@ void TestLoad(void)
     UtAssert_INT32_EQ(CFE_TBL_ReleaseAddress(OtherHandle), CFE_SUCCESS);
 
     /* Load from short file again (different response after successful load) */
-    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_SHORT_FILE), CFE_SUCCESS);
+    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_SHORT_FILE),
+                      CFE_TBL_WARN_SHORT_FILE);
 
     /* confirm content again (reported as updated from partial load) */
     /* Should have updated the first word only */
@@ -170,8 +171,9 @@ void TestLoad(void)
     UtAssert_UINT32_EQ(TablePtr->Int2, 0xbeef);
     UtAssert_INT32_EQ(CFE_TBL_ReleaseAddress(CFE_FT_Global.TblHandle), CFE_SUCCESS);
 
-    /* Load from short file again (different response after successful load) */
-    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_PARTIAL_FILE), CFE_SUCCESS);
+    /* Load from partial file again (different response after successful load) */
+    UtAssert_INT32_EQ(CFE_TBL_Load(CFE_FT_Global.TblHandle, CFE_TBL_SRC_FILE, TESTTBL_PARTIAL_FILE),
+                      CFE_TBL_WARN_PARTIAL_LOAD);
 
     /* confirm content again (reported as updated from partial load) */
     /* Should have updated the second word only */
@@ -200,13 +202,16 @@ void TestLoad(void)
 
     /* Attempt to load a dump only table */
     UtAssert_INT32_EQ(
-        CFE_TBL_Register(&DumpTblHandle, DumpTblName, sizeof(TBL_TEST_Table_t), CFE_TBL_OPT_DUMP_ONLY, NULL),
+        CFE_TBL_Register(&DumpTblHandle, DumpTblName, sizeof(CFE_TEST_TestTable_t), CFE_TBL_OPT_DUMP_ONLY, NULL),
         CFE_SUCCESS);
     UtAssert_INT32_EQ(CFE_TBL_Load(DumpTblHandle, CFE_TBL_SRC_FILE, TESTTBL_NOMINAL_FILE), CFE_TBL_ERR_DUMP_ONLY);
 
     /* Load a shared table */
     UtAssert_INT32_EQ(CFE_TBL_Share(&SharedTblHandle, SharedTblName), CFE_SUCCESS);
     UtAssert_INT32_EQ(CFE_TBL_Load(SharedTblHandle, CFE_TBL_SRC_FILE, TESTTBL_NOMINAL_FILE), CFE_SUCCESS);
+
+    /* The shared ID needs to be unregistered or else the underlying table sticks around */
+    UtAssert_INT32_EQ(CFE_TBL_Unregister(SharedTblHandle), CFE_SUCCESS);
 }
 
 void TestUpdate(void)
@@ -235,9 +240,7 @@ void TestManage(void)
 void TestDumpToBuffer(void)
 {
     UtPrintf("Testing: CFE_TBL_DumpToBuffer");
-    /* This should at least return an info code such as CFE_TBL_INFO_NO_UPDATE_PENDING when CFE_TBL_Update is called
-     * with no pending update instead of returning CFE_SUCCESS whether or not it actually dumped*/
-    UtAssert_INT32_EQ(CFE_TBL_DumpToBuffer(CFE_FT_Global.TblHandle), CFE_SUCCESS);
+    UtAssert_INT32_EQ(CFE_TBL_DumpToBuffer(CFE_FT_Global.TblHandle), CFE_TBL_INFO_NO_DUMP_PENDING);
     UtAssert_INT32_EQ(CFE_TBL_DumpToBuffer(CFE_TBL_BAD_TABLE_HANDLE), CFE_TBL_ERR_INVALID_HANDLE);
 }
 
@@ -262,8 +265,8 @@ void TblTest_UpdateOffset(uint32 *TgtVal, size_t SetVal)
     while (i > 0)
     {
         --i;
-        offsetbuf.bytes[i] = SetVal & 0xFF;
-        SetVal >>= 8;
+        offsetbuf.bytes[i]   = SetVal & 0xFF;
+        SetVal             >>= 8;
     }
 
     *TgtVal = offsetbuf.offset;
@@ -279,16 +282,16 @@ void TblTest_GenerateTblFiles(void)
 {
     osal_id_t fh1 = OS_OBJECT_ID_UNDEFINED;
     osal_id_t fh2 = OS_OBJECT_ID_UNDEFINED;
-    uint32    PartialOffset;
-    uint32    PartialSize;
+    size_t    PartialOffset;
+    size_t    PartialSize;
     union
     {
-        uint8              u8;
-        uint16             u16;
-        uint32             u32;
-        CFE_FS_Header_t    FsHdr;
-        CFE_TBL_File_Hdr_t TblHdr;
-        TBL_TEST_Table_t   Content;
+        uint8                u8;
+        uint16               u16;
+        uint32               u32;
+        CFE_FS_Header_t      FsHdr;
+        CFE_TBL_File_Hdr_t   TblHdr;
+        CFE_TEST_TestTable_t Content;
     } buf;
 
     /* Open the original (correct) table image file for reference */
@@ -383,7 +386,7 @@ void TblTest_GenerateTblFiles(void)
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
-    snprintf(buf.TblHdr.TableName, sizeof(buf.TblHdr.TableName), "%s.%s", "CFE_TEST_APP", TESTTBL_OTHER_NAME);
+    snprintf(buf.TblHdr.TableName, sizeof(buf.TblHdr.TableName), "%s.%s", "CFE_TEST", TESTTBL_OTHER_NAME);
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
 
     /* Identifiable content, different from original */
@@ -395,7 +398,8 @@ void TblTest_GenerateTblFiles(void)
     /* Create a tbl image that is too big */
     OS_lseek(fh1, 0, OS_SEEK_SET);
     UtAssert_INT32_EQ(
-        OS_OpenCreate(&fh2, TESTTBL_LONG_FILE, OS_FILE_FLAG_CREATE | OS_FILE_FLAG_TRUNCATE, OS_WRITE_ONLY), OS_SUCCESS);
+        OS_OpenCreate(&fh2, TESTTBL_LONG_FILE, OS_FILE_FLAG_CREATE | OS_FILE_FLAG_TRUNCATE, OS_WRITE_ONLY),
+        OS_SUCCESS);
 
     /* copy headers as-is */
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
@@ -405,7 +409,7 @@ void TblTest_GenerateTblFiles(void)
 
     /* write content, but make it identifiable/unique */
     buf.Content.Int1 = 0x1111;
-    buf.Content.Int1 = 0x2222;
+    buf.Content.Int2 = 0x2222;
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.Content)), sizeof(buf.Content));
 
     /* Write extra byte at the end */
@@ -443,7 +447,7 @@ void TblTest_GenerateTblFiles(void)
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
     PartialOffset = 0;
-    PartialSize   = offsetof(TBL_TEST_Table_t, Int2);
+    PartialSize   = offsetof(CFE_TEST_TestTable_t, Int2);
     TblTest_UpdateOffset(&buf.TblHdr.Offset, PartialOffset);
     TblTest_UpdateOffset(&buf.TblHdr.NumBytes, PartialSize);
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
@@ -463,8 +467,8 @@ void TblTest_GenerateTblFiles(void)
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.FsHdr)), sizeof(buf.FsHdr));
     UtAssert_INT32_EQ(OS_read(fh1, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
-    PartialOffset = offsetof(TBL_TEST_Table_t, Int2);
-    PartialSize   = sizeof(buf.Content) - offsetof(TBL_TEST_Table_t, Int2);
+    PartialOffset = offsetof(CFE_TEST_TestTable_t, Int2);
+    PartialSize   = sizeof(buf.Content) - offsetof(CFE_TEST_TestTable_t, Int2);
     TblTest_UpdateOffset(&buf.TblHdr.Offset, PartialOffset);
     TblTest_UpdateOffset(&buf.TblHdr.NumBytes, PartialSize);
     UtAssert_INT32_EQ(OS_write(fh2, &buf, sizeof(buf.TblHdr)), sizeof(buf.TblHdr));
@@ -480,9 +484,13 @@ void TblTest_GenerateTblFiles(void)
 
 void TBLContentMangTestSetup(void)
 {
+    /* Note - the method used to generate these table files is not (yet) compatible with EDS */
+#ifndef CFE_EDS_ENABLED
     TblTest_GenerateTblFiles();
 
     UtTest_Add(TestLoad, RegisterTestTable, UnregisterTestTable, "Test Table Load");
+#endif
+
     UtTest_Add(TestUpdate, RegisterTestTable, UnregisterTestTable, "Test Table Update");
     UtTest_Add(TestValidate, RegisterTestTable, UnregisterTestTable, "Test Table Validate");
     UtTest_Add(TestManage, RegisterTestTable, UnregisterTestTable, "Test Table Manage");

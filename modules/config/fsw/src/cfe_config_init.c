@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -27,8 +27,10 @@
 #include "cfe_version.h"
 #include "target_config.h"
 
-#include "cfe_config_map.h"
+#include "cfe_config_nametable.h"
 #include "cfe_config_ids.h"
+
+#include "cfe_config_external.h"
 
 #include <string.h>
 #include <ctype.h>
@@ -99,7 +101,7 @@ const char *CFE_Config_IsModuleInList(CFE_ConfigName_t *ModuleListPtr, const cha
 
 const char *CFE_Config_IsPspModule(CFE_StaticModuleLoadEntry_t *PspModuleList, const char *ModuleName)
 {
-    const char *                 Result;
+    const char                  *Result;
     CFE_StaticModuleLoadEntry_t *ModuleListPtr;
 
     ModuleListPtr = PspModuleList;
@@ -135,17 +137,18 @@ const char *CFE_Config_FindStaticModName(CFE_ConfigName_t *ModuleListSet[], size
     return Result;
 }
 
-void CFE_Config_SetupModuleVersions(CFE_ConfigName_t *ModuleListSet[], size_t SetLength,
+void CFE_Config_SetupModuleVersions(CFE_ConfigName_t     *ModuleListSet[],
+                                    size_t                SetLength,
                                     CFE_ConfigKeyValue_t *ActiveList)
 {
-    const char *                    ModName;
-    const char *                    KeyVal;
+    const char                     *ModName;
+    const char                     *KeyVal;
     uint32                          OffsetVal;
     const CFE_Config_IdNameEntry_t *NamePtr;
 
     static const char IDNAME_PREFIX[] = "MOD_SRCVER_";
 
-    NamePtr = CFE_CONFIG_IDNAME_MAP;
+    NamePtr = CFE_CONFIGID_NAMETABLE;
     for (OffsetVal = 0; OffsetVal < CFE_ConfigIdOffset_MAX; ++OffsetVal)
     {
         if (NamePtr->Name != NULL && strncmp(NamePtr->Name, IDNAME_PREFIX, sizeof(IDNAME_PREFIX) - 1) == 0)
@@ -170,11 +173,16 @@ void CFE_Config_SetupModuleVersions(CFE_ConfigName_t *ModuleListSet[], size_t Se
 void CFE_Config_SetupBasicBuildInfo(void)
 {
     const char *KeyVal;
+    char        VersionString[CFE_CFG_MAX_VERSION_STR_LEN];
 
     /* Global mission name */
     CFE_Config_SetString(CFE_CONFIGID_MISSION_NAME, GLOBAL_CONFIGDATA.MissionName);
     KeyVal = CFE_Config_FindTargetKeyValue(GLOBAL_CONFIGDATA.ModuleVersionList, "MISSION");
     CFE_Config_SetString(CFE_CONFIGID_MISSION_SRCVER, KeyVal);
+
+    /* Global mission EDS runtime DB */
+    CFE_Config_SetObjPointer(CFE_CONFIGID_MISSION_EDS_DB, GLOBAL_CONFIGDATA.EdsDb);
+    CFE_Config_SetObjPointer(CFE_CONFIGID_MISSION_SBINTF_DB, GLOBAL_CONFIGDATA.SbIntfDb);
 
     /* propagate the version numbers from version.h */
     CFE_Config_SetValue(CFE_CONFIGID_CORE_VERSION_MAJOR, CFE_MAJOR_VERSION);
@@ -184,7 +192,13 @@ void CFE_Config_SetupBasicBuildInfo(void)
     CFE_Config_SetValue(CFE_CONFIGID_CORE_VERSION_BUILDNUM, CFE_BUILD_NUMBER);
 
     CFE_Config_SetString(CFE_CONFIGID_CORE_VERSION_BASELINE, CFE_BUILD_BASELINE);
-    CFE_Config_SetString(CFE_CONFIGID_CORE_VERSION_DESCRIPTION, CFE_VERSION_STRING);
+    CFE_Config_GetVersionString(VersionString,
+                                CFE_CFG_MAX_VERSION_STR_LEN,
+                                "cFE",
+                                CFE_SRC_VERSION,
+                                CFE_BUILD_CODENAME,
+                                CFE_LAST_OFFICIAL);
+    CFE_Config_SetString(CFE_CONFIGID_CORE_VERSION_DESCRIPTION, VersionString);
 
     /*
      * Initialize values from the "target_config" CFE internal object
@@ -208,7 +222,7 @@ int32 CFE_Config_Init(void)
     /* Clear the table, just in case it was not already cleared from initial program loading */
     memset(&CFE_Config_Global, 0, sizeof(CFE_Config_Global));
 
-    CFE_ConfigName_t *ModuleListSet[2] = {GLOBAL_CONFIGDATA.CoreModuleList, GLOBAL_CONFIGDATA.StaticAppList};
+    CFE_ConfigName_t *ModuleListSet[2] = { GLOBAL_CONFIGDATA.CoreModuleList, GLOBAL_CONFIGDATA.StaticAppList };
 
     /*
      * Create a fixed string that can be returned in place of NULL for string returns,
@@ -218,6 +232,7 @@ int32 CFE_Config_Init(void)
 
     CFE_Config_SetupBasicBuildInfo();
     CFE_Config_SetupModuleVersions(ModuleListSet, 2, GLOBAL_CONFIGDATA.ModuleVersionList);
+    CFE_Config_SetupPlatformConfigInfo();
 
     return CFE_SUCCESS;
 }

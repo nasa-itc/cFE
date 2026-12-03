@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -30,6 +30,7 @@
 #define TARGET_CONFIG_H
 
 #include "common_types.h"
+#include "target_objtab.h"
 
 /**
  * Prototype for the main system entry function implemented in CFE ES
@@ -65,7 +66,7 @@ typedef const void CFE_StaticModuleApi_t;
  */
 typedef const struct
 {
-    const char *           Name;
+    const char            *Name;
     CFE_StaticModuleApi_t *Api;
 } CFE_StaticModuleLoadEntry_t;
 
@@ -88,6 +89,12 @@ typedef const struct
     const char *Key;
     const void *Value;
 } CFE_ConfigKeyValue_t;
+
+/**
+ * The "EdsLib_DatabaseObject" is an abstract structure here.
+ */
+typedef struct EdsLib_DatabaseObject                CFE_EdsDbObject_t;
+typedef struct CFE_MissionLib_SoftwareBus_Interface CFE_SbIntfDbObject_t;
 
 /**
  * Core Flight Executive configuration information.
@@ -193,9 +200,38 @@ typedef const struct
     CFE_ConfigKeyValue_t
         *BuildEnvironment; /**< Environment details of build system at the last time CFE core was built */
     CFE_ConfigKeyValue_t *ModuleVersionList; /**< List of module versions at the last time CFE core was built */
-    CFE_ConfigName_t *    CoreModuleList;    /**< List of CFE core support module names that are statically linked */
+    CFE_ConfigName_t     *CoreModuleList;    /**< List of CFE core support module names that are statically linked */
+    const Target_ObjectTable_t *const *CoreObjectTable;
     CFE_ConfigName_t
         *StaticAppList; /**< List of additional CFS Applications that are statically linked into this binary */
+
+    /**
+     * Normal read-only EDS Database object
+     *
+     * This EDS DB object pointer is always initialized to be non-null.
+     * It is qualified as "const" and used for all EDS query requests.
+     */
+    const CFE_EdsDbObject_t *EdsDb;
+
+    /**
+     * Dynamic EDS Database object
+     *
+     * This provides a writable (non-const) pointer to the same EDS object as above,
+     * but only when when dynamic EDS link mode is selected.  It will be set NULL
+     * when static EDS link mode is selected.
+     *
+     * This can checked by runtime code to determine the EDS link mode.  If it is
+     * NULL this means the EDS DB is fixed/static and no runtime registration is needed.
+     * If this pointer is non-null then the EDS DB is dynamic and runtime registration
+     * is needed.
+     */
+    CFE_EdsDbObject_t *DynamicEdsDb;
+
+    /**
+     * Software bus interface EDS object (MsgId mappings)
+     */
+    const CFE_SbIntfDbObject_t *SbIntfDb;
+
 } Target_ConfigData;
 
 /**
