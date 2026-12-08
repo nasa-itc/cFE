@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -50,15 +50,19 @@ void Test_MSG_Init(void)
     bool                       hassec;
     bool                       is_v1;
 
+    msgidval_exp = 1;
+    msgid_act    = CFE_SB_ValueToMsgId(msgidval_exp);
+
     UtPrintf("Bad parameter tests, Null pointer, invalid size, invalid msgid");
-    UtAssert_INT32_EQ(CFE_MSG_Init(NULL, CFE_SB_INVALID_MSG_ID, sizeof(cmd)), CFE_MSG_BAD_ARGUMENT);
-    UtAssert_INT32_EQ(CFE_MSG_Init(CFE_MSG_PTR(cmd), CFE_SB_INVALID_MSG_ID, 0), CFE_MSG_BAD_ARGUMENT);
-    UtAssert_INT32_EQ(
-        CFE_MSG_Init(CFE_MSG_PTR(cmd), CFE_SB_ValueToMsgId(CFE_PLATFORM_SB_HIGHEST_VALID_MSGID + 1), sizeof(cmd)),
-        CFE_MSG_BAD_ARGUMENT);
-    UtAssert_INT32_EQ(CFE_MSG_Init(CFE_MSG_PTR(cmd), CFE_SB_ValueToMsgId(-1), sizeof(cmd)), CFE_MSG_BAD_ARGUMENT);
+    UT_SetDefaultReturnValue(UT_KEY(CFE_SB_IsValidMsgId), true);
+    UtAssert_INT32_EQ(CFE_MSG_Init(NULL, msgid_act, sizeof(cmd)), CFE_MSG_BAD_ARGUMENT);
+    UtAssert_INT32_EQ(CFE_MSG_Init(CFE_MSG_PTR(cmd), msgid_act, 0), CFE_MSG_BAD_ARGUMENT);
+    UT_SetDefaultReturnValue(UT_KEY(CFE_SB_IsValidMsgId), false);
+    UtAssert_INT32_EQ(CFE_MSG_Init(CFE_MSG_PTR(cmd), msgid_act, sizeof(cmd)), CFE_MSG_BAD_ARGUMENT);
+    UtAssert_INT32_EQ(CFE_MSG_Init(CFE_MSG_PTR(cmd), CFE_SB_INVALID_MSG_ID, sizeof(cmd)), CFE_SUCCESS);
 
     UtPrintf("Set to all F's, msgid value = 0");
+    UT_SetDefaultReturnValue(UT_KEY(CFE_SB_IsValidMsgId), true);
     memset(&cmd, 0xFF, sizeof(cmd));
     msgidval_exp = 0;
 
@@ -123,41 +127,4 @@ void Test_MSG_Init(void)
 
     UtAssert_UINT32_EQ(Test_MSG_Pri_NotZero(CFE_MSG_PTR(cmd)) & ~MSG_HDRVER_FLAG,
                        MSG_APID_FLAG | MSG_HASSEC_FLAG | MSG_TYPE_FLAG | MSG_LENGTH_FLAG | MSG_SEGMENT_FLAG);
-}
-
-/*
- * Test MSG Update Header
- */
-void Test_MSG_UpdateHeader(void)
-{
-    union
-    {
-        CFE_MSG_Message_t         msg;
-        CFE_MSG_CommandHeader_t   cmd;
-        CFE_MSG_TelemetryHeader_t tlm;
-
-    } LocalBuf;
-    CFE_MSG_SequenceCount_t SeqCnt;
-    CFE_MSG_SequenceCount_t CheckCnt;
-
-    memset(&LocalBuf, 0, sizeof(LocalBuf));
-    SeqCnt   = 1;
-    CheckCnt = 0;
-
-    /* bad buffer */
-    UtAssert_INT32_EQ(CFE_MSG_UpdateHeader(NULL, SeqCnt), CFE_MSG_BAD_ARGUMENT);
-
-    /* nominal, cmd */
-    CFE_MSG_SetType(&LocalBuf.msg, CFE_MSG_Type_Cmd);
-    CFE_UtAssert_SUCCESS(CFE_MSG_UpdateHeader(&LocalBuf.msg, SeqCnt));
-    CFE_MSG_GetSequenceCount(&LocalBuf.msg, &CheckCnt);
-    UtAssert_UINT32_EQ(CheckCnt, SeqCnt);
-    ++SeqCnt;
-
-    /* nominal, tlm */
-    CFE_MSG_SetType(&LocalBuf.msg, CFE_MSG_Type_Tlm);
-    CFE_UtAssert_SUCCESS(CFE_MSG_UpdateHeader(&LocalBuf.msg, SeqCnt));
-    CFE_MSG_GetSequenceCount(&LocalBuf.msg, &CheckCnt);
-    UtAssert_UINT32_EQ(CheckCnt, SeqCnt);
-    ++SeqCnt;
 }

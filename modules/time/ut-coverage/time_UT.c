@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -37,67 +37,18 @@
 ** Includes
 */
 #include "time_UT.h"
+#include "time_ut_helpers.h"
 
 /*
 ** External global variables
 */
-const char *TIME_SYSLOG_MSGS[] = {NULL,
-                                  "%s: Error reading cmd pipe,RC=0x%08X\n",
-                                  "%s: Application Init Failed,RC=0x%08X\n",
-                                  "%s: 1Hz OS_TimerAdd failed:RC=%ld\n",
-                                  "%s: 1Hz OS_TimerSet failed:RC=%ld\n",
-                                  "%s: Application Init Failed,RC=0x%08X\n",
-                                  "%s: Failed invalid arguments\n"};
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_SEND_HK  = {.MsgId =
-                                                                     CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_SEND_HK_MID)};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_TONE_CMD = {.MsgId =
-                                                                      CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_TONE_CMD_MID)};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_DATA_CMD = {.MsgId =
-                                                                      CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_DATA_CMD_MID)};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_1HZ_CMD  = {.MsgId =
-                                                                     CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_1HZ_CMD_MID)};
-
-#if (CFE_PLATFORM_TIME_CFG_SERVER == true)
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_SEND_CMD = {.MsgId =
-                                                                      CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_SEND_CMD_MID)};
-#endif
-
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_NOOP_CC = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID),
-                                                                     .CommandCode = CFE_TIME_NOOP_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_RESET_COUNTERS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_RESET_COUNTERS_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SEND_DIAGNOSTIC_TLM_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SEND_DIAGNOSTIC_TLM_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_STATE_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_STATE_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_SOURCE_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_SOURCE_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_SIGNAL_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_SIGNAL_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_ADD_DELAY_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_ADD_DELAY_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SUB_DELAY_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SUB_DELAY_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_TIME_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_TIME_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_MET_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_MET_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_STCF_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_STCF_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SET_LEAP_SECONDS_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SET_LEAP_SECONDS_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_ADD_ADJUST_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_ADD_ADJUST_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SUB_ADJUST_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SUB_ADJUST_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_ADD_1HZ_ADJUSTMENT_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_ADD_1HZ_ADJUSTMENT_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_SUB_1HZ_ADJUSTMENT_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = CFE_TIME_SUB_1HZ_ADJUSTMENT_CC};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_INVALID_MID = {.MsgId = CFE_SB_MSGID_RESERVED, .CommandCode = 0};
-static const UT_TaskPipeDispatchId_t UT_TPID_CFE_TIME_CMD_INVALID_CC = {
-    .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_CMD_MID), .CommandCode = 0x7F};
+const char *TIME_SYSLOG_MSGS[] = { NULL,
+                                   "%s: Error reading cmd pipe,RC=0x%08X\n",
+                                   "%s: Application Init Failed,RC=0x%08X\n",
+                                   "%s: 1Hz OS_TimerAdd failed:RC=%ld\n",
+                                   "%s: 1Hz OS_TimerSet failed:RC=%ld\n",
+                                   "%s: Application Init Failed,RC=0x%08X\n",
+                                   "%s: Failed invalid arguments\n" };
 
 /*
 ** Global variables
@@ -123,38 +74,10 @@ int32 ut_time_CallbackCalled;
 **        This function does not return a value.
 **
 ******************************************************************************/
-void OS_SelectTone(int16 Signal) {}
-#endif
-
-/*
- * A hook function for CFE_PSP_GetTime that updates the Reference State.
- * This mimics what would happen if a time update occurred at the moment
- * another task was reading the time.
- */
-int32 UT_TimeRefUpdateHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context)
+void OS_SelectTone(int16 Signal)
 {
-    volatile CFE_TIME_ReferenceState_t *RefState;
-    uint32 *                            UpdateCount = UserObj;
-    uint32                              i;
-
-    /*
-     * NOTE: in order to trigger a read retry, this actually needs to do CFE_TIME_REFERENCE_BUF_DEPTH
-     * updates, such that the buffer being read is overwritten.
-     */
-    if (*UpdateCount > 0)
-    {
-        for (i = 0; i < CFE_TIME_REFERENCE_BUF_DEPTH; ++i)
-        {
-            RefState                      = CFE_TIME_StartReferenceUpdate();
-            RefState->AtToneLatch.Seconds = 1 + CallCount;
-            RefState->ClockSetState       = CFE_TIME_SetState_WAS_SET;
-            CFE_TIME_FinishReferenceUpdate(RefState);
-        }
-        --(*UpdateCount);
-    }
-
-    return StubRetcode;
 }
+#endif
 
 void UtTest_Setup(void)
 {
@@ -391,17 +314,17 @@ void Test_Init(void)
 */
 void Test_GetTime(void)
 {
-    unsigned int result;
-    uint16       StateFlags;
+    unsigned int                        result;
+    uint16                              StateFlags;
     /* Note: Time is in seconds + microseconds since epoch */
     unsigned int                        seconds   = 1041472984;
     unsigned int                        microsecs = 567890;
     volatile CFE_TIME_ReferenceState_t *RefState;
     CFE_TIME_SysTime_t                  time;
-    CFE_TIME_SysTime_t                  expectedMET  = {.Seconds = 1041472994, .Subseconds = 2439068978};
-    CFE_TIME_SysTime_t                  expectedTAI  = {.Seconds = 1041476594, .Subseconds = 2439068978};
-    CFE_TIME_SysTime_t                  expectedUTC  = {.Seconds = 1041476562, .Subseconds = 2439068978};
-    CFE_TIME_SysTime_t                  expectedSTCF = {.Seconds = 3600, .Subseconds = 0};
+    CFE_TIME_SysTime_t                  expectedMET  = { .Seconds = 1041472994, .Subseconds = 2439068978 };
+    CFE_TIME_SysTime_t                  expectedTAI  = { .Seconds = 1041476594, .Subseconds = 2439068978 };
+    CFE_TIME_SysTime_t                  expectedUTC  = { .Seconds = 1041476562, .Subseconds = 2439068978 };
+    CFE_TIME_SysTime_t                  expectedSTCF = { .Seconds = 3600, .Subseconds = 0 };
 
     UtPrintf("Begin Test Get Time");
 
@@ -524,9 +447,9 @@ void Test_GetTime(void)
     CFE_TIME_Global.IsToneGood       = true;
     CFE_TIME_Global.GetReferenceFail = true;
 
-    StateFlags = CFE_TIME_FLAG_CLKSET | CFE_TIME_FLAG_FLYING | CFE_TIME_FLAG_SRCINT | CFE_TIME_FLAG_SIGPRI |
-                 CFE_TIME_FLAG_SRVFLY | CFE_TIME_FLAG_CMDFLY | CFE_TIME_FLAG_ADD1HZ | CFE_TIME_FLAG_ADDADJ |
-                 CFE_TIME_FLAG_ADDTCL | CFE_TIME_FLAG_GDTONE | CFE_TIME_FLAG_REFERR;
+    StateFlags = CFE_TIME_FLAG_CLKSET | CFE_TIME_FLAG_FLYING | CFE_TIME_FLAG_SRCINT | CFE_TIME_FLAG_SIGPRI
+                 | CFE_TIME_FLAG_SRVFLY | CFE_TIME_FLAG_CMDFLY | CFE_TIME_FLAG_ADD1HZ | CFE_TIME_FLAG_ADDADJ
+                 | CFE_TIME_FLAG_ADDTCL | CFE_TIME_FLAG_GDTONE | CFE_TIME_FLAG_REFERR;
 
 #if (CFE_PLATFORM_TIME_CFG_SERVER == true)
     StateFlags |= CFE_TIME_FLAG_SERVER;
@@ -556,12 +479,16 @@ void Test_TimeOp(void)
 
     /* Test adding with both times equal zero */
     result = CFE_TIME_Add(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A = time B = 0 seconds/subseconds");
 
     /* Test subtracting with both times equal zero */
     result = CFE_TIME_Subtract(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A = time B = 0 seconds/subseconds");
 
     /* Test comparing with both times equal zero */
@@ -578,7 +505,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 0xffffffff;
 
     result = CFE_TIME_Add(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A = time B = maximum seconds/subseconds (rollover)");
 
     /* Test subtracting two maximum time values (zero result) */
@@ -586,7 +515,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 0;
 
     result = CFE_TIME_Subtract(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A = time B = maximum seconds/subseconds (zero result)");
 
     /* Test comparing two maximum time values */
@@ -652,7 +583,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 6;
 
     result = CFE_TIME_Add(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A subseconds > time B subseconds (seconds same)");
 
     /* Test subtracting two time values; time A subseconds > time B
@@ -662,7 +595,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 0;
 
     result = CFE_TIME_Subtract(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A subseconds > time B subseconds (seconds same)");
 
     /* Test comparing two time values; time A subseconds > time B subseconds
@@ -677,7 +612,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 6;
 
     result = CFE_TIME_Add(time2, time1);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A subseconds < time B subseconds (seconds same)");
 
     /* Test subtracting two time values; time A subseconds < time B
@@ -687,7 +624,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 0xffffffff;
 
     result = CFE_TIME_Subtract(time2, time1);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A subseconds < time B subseconds (seconds same)");
 
     /* Test comparing two time values; time A subseconds < time B subseconds
@@ -710,7 +649,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 15;
 
     result = CFE_TIME_Add(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A seconds > time B seconds (subseconds same)");
 
     /* Test subtracting two time values; time A seconds > time B seconds
@@ -720,7 +661,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 1;
 
     result = CFE_TIME_Subtract(time1, time2);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A seconds > time B seconds (subseconds same)");
 
     /* Test comparing two time values; time A seconds > time B seconds
@@ -735,7 +678,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 15;
 
     result = CFE_TIME_Add(time2, time1);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Add, Time A seconds < time B seconds (subseconds same)");
 
     /* Test subtracting two time values; time A seconds < time B seconds
@@ -745,7 +690,9 @@ void Test_TimeOp(void)
     exp_result.Seconds    = 0xffffffff;
 
     result = CFE_TIME_Subtract(time2, time1);
-    UtAssert_MemCmp(&result, &exp_result, sizeof(CFE_TIME_SysTime_t),
+    UtAssert_MemCmp(&result,
+                    &exp_result,
+                    sizeof(CFE_TIME_SysTime_t),
                     "CFE_TIME_Subtract, Time A seconds < time B seconds (subseconds same)");
 
     /* Test comparing two time values; time A seconds < time B seconds
@@ -834,8 +781,9 @@ void Test_Print(void)
 
     UtPrintf("Begin Test Print");
 
-    if (CFE_MISSION_TIME_EPOCH_YEAR != 1980 || CFE_MISSION_TIME_EPOCH_DAY != 1 || CFE_MISSION_TIME_EPOCH_HOUR != 0 ||
-        CFE_MISSION_TIME_EPOCH_MINUTE != 0 || CFE_MISSION_TIME_EPOCH_SECOND != 0 || CFE_MISSION_TIME_EPOCH_MICROS != 0)
+    if (CFE_MISSION_TIME_EPOCH_YEAR != 1980 || CFE_MISSION_TIME_EPOCH_DAY != 1 || CFE_MISSION_TIME_EPOCH_HOUR != 0
+        || CFE_MISSION_TIME_EPOCH_MINUTE != 0 || CFE_MISSION_TIME_EPOCH_SECOND != 0
+        || CFE_MISSION_TIME_EPOCH_MICROS != 0)
     {
         UtPrintf("Custom epoch time requires manual inspection for CFE_TIME_Print");
         usingDefaultEpoch = false;
@@ -843,11 +791,10 @@ void Test_Print(void)
 
     /* Test print with null print buffer argument */
     UT_InitData();
-    UtAssert_VOIDCALL(CFE_TIME_Print(NULL, time));
-    CFE_UtAssert_SYSLOG(TIME_SYSLOG_MSGS[6]);
+    UtAssert_INT32_EQ(CFE_TIME_Print(NULL, time), CFE_TIME_BAD_ARGUMENT);
 
     /* Test with zero time value */
-    CFE_TIME_Print(timeBuf, time);
+    CFE_UtAssert_SUCCESS(CFE_TIME_Print(timeBuf, time));
     if (usingDefaultEpoch)
     {
         strcpy(expectedBuf, "1980-001-00:00:00.00000");
@@ -856,7 +803,9 @@ void Test_Print(void)
     else
     {
         UtAssert_MIR("Confirm adding seconds = %u, subseconds = %u to configured EPOCH results in time %s",
-                     (unsigned int)time.Seconds, (unsigned int)time.Subseconds, timeBuf);
+                     (unsigned int)time.Seconds,
+                     (unsigned int)time.Subseconds,
+                     timeBuf);
     }
 
     /* Test with a time value that causes seconds >= 60 when
@@ -865,7 +814,7 @@ void Test_Print(void)
     time.Subseconds = 0;
     time.Seconds    = 59;
 
-    CFE_TIME_Print(timeBuf, time);
+    CFE_UtAssert_SUCCESS(CFE_TIME_Print(timeBuf, time));
     if (usingDefaultEpoch)
     {
         strcpy(expectedBuf, "1980-001-00:00:59.00000");
@@ -874,14 +823,16 @@ void Test_Print(void)
     else
     {
         UtAssert_MIR("Confirm adding seconds = %u, subseconds = %u to configured EPOCH results in time %s",
-                     (unsigned int)time.Seconds, (unsigned int)time.Subseconds, timeBuf);
+                     (unsigned int)time.Seconds,
+                     (unsigned int)time.Subseconds,
+                     timeBuf);
     }
 
     /* Test with mission representative time values */
     time.Subseconds = 215000;
     time.Seconds    = 1041472984;
 
-    CFE_TIME_Print(timeBuf, time);
+    CFE_UtAssert_SUCCESS(CFE_TIME_Print(timeBuf, time));
     if (usingDefaultEpoch)
     {
         strcpy(expectedBuf, "2013-001-02:03:04.00005");
@@ -890,23 +841,27 @@ void Test_Print(void)
     else
     {
         UtAssert_MIR("Confirm adding seconds = %u, subseconds = %u to configured EPOCH results in time %s",
-                     (unsigned int)time.Seconds, (unsigned int)time.Subseconds, timeBuf);
+                     (unsigned int)time.Seconds,
+                     (unsigned int)time.Subseconds,
+                     timeBuf);
     }
 
-    /* Test with maximum seconds and subseconds values */
-    time.Subseconds = 0xffffffff;
-    time.Seconds    = 0xffffffff;
+    /* Test with sufficiently-large seconds and subseconds values */
+    time.Subseconds = 0x7fffffff;
+    time.Seconds    = 0x7fffffff;
 
-    CFE_TIME_Print(timeBuf, time);
+    CFE_UtAssert_SUCCESS(CFE_TIME_Print(timeBuf, time));
     if (usingDefaultEpoch)
     {
-        strcpy(expectedBuf, "2116-038-06:28:15.99999");
+        strcpy(expectedBuf, "2048-019-03:14:07.49999");
         UtAssert_STRINGBUF_EQ(timeBuf, sizeof(timeBuf), expectedBuf, sizeof(expectedBuf));
     }
     else
     {
         UtAssert_MIR("Confirm adding seconds = %u, subseconds = %u to configured EPOCH results in time %s",
-                     (unsigned int)time.Seconds, (unsigned int)time.Subseconds, timeBuf);
+                     (unsigned int)time.Seconds,
+                     (unsigned int)time.Subseconds,
+                     timeBuf);
     }
 }
 
@@ -998,10 +953,10 @@ void Test_ExternalTone(void)
 */
 void Test_External(void)
 {
-#if (CFE_PLATFORM_TIME_CFG_SRC_MET == true || CFE_PLATFORM_TIME_CFG_SRC_GPS == true || \
-     CFE_PLATFORM_TIME_CFG_SRC_TIME == true)
+#if (CFE_PLATFORM_TIME_CFG_SRC_MET == true || CFE_PLATFORM_TIME_CFG_SRC_GPS == true \
+     || CFE_PLATFORM_TIME_CFG_SRC_TIME == true)
 
-    CFE_TIME_SysTime_t settime = {5, 4};
+    CFE_TIME_SysTime_t settime = { 5, 4 };
 #endif
 
     UtPrintf("Begin Test External Time Set");
@@ -1011,11 +966,11 @@ void Test_External(void)
      * state not set
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource   = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState = CFE_TIME_SetState_NOT_SET;
-    CFE_TIME_Global.ExternalCount = 0;
-    settime.Seconds               = 0;
-    settime.Subseconds            = 0;
+    CFE_TIME_Global.ClockSource                     = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState = CFE_TIME_SetState_NOT_SET;
+    CFE_TIME_Global.ExternalCount                   = 0;
+    settime.Seconds                                 = 0;
+    settime.Subseconds                              = 0;
     CFE_TIME_ExternalMET(settime);
     UtAssert_UINT32_EQ(CFE_TIME_Global.ExternalCount, 1);
 
@@ -1023,21 +978,21 @@ void Test_External(void)
      * state set and time less than the minimum
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 0;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.InternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 10;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_WAS_SET;
+    settime.Seconds                                          = 0;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.InternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalMET(settime);
     UtAssert_UINT32_EQ(CFE_TIME_Global.InternalCount, 1);
@@ -1046,42 +1001,42 @@ void Test_External(void)
      * state set and time greater than the maximum
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 20;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.InternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 10;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_WAS_SET;
+    settime.Seconds                                          = 20;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.InternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalMET(settime);
     UtAssert_UINT32_EQ(CFE_TIME_Global.InternalCount, 1);
 
     /* Test setting time data from MET (external source, state set) */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 10;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.ExternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 10;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_NOT_SET;
+    settime.Seconds                                          = 10;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.ExternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalMET(settime);
     UtAssert_UINT32_EQ(CFE_TIME_Global.ExternalCount, 1);
@@ -1105,11 +1060,11 @@ void Test_External(void)
      * state not set
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource   = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState = CFE_TIME_SetState_NOT_SET;
-    CFE_TIME_Global.ExternalCount = 0;
-    settime.Seconds               = 0;
-    settime.Subseconds            = 0;
+    CFE_TIME_Global.ClockSource                     = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState = CFE_TIME_SetState_NOT_SET;
+    CFE_TIME_Global.ExternalCount                   = 0;
+    settime.Seconds                                 = 0;
+    settime.Subseconds                              = 0;
     CFE_TIME_ExternalGPS(settime, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.ExternalCount, 1);
 
@@ -1117,23 +1072,23 @@ void Test_External(void)
      * state set and time less than the minimum
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 0;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.InternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 0;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneSTCF.Seconds       = 10;
-    CFE_TIME_Global.AtToneSTCF.Subseconds    = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_WAS_SET;
+    settime.Seconds                                          = 0;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.InternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Seconds     = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Subseconds  = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalGPS(settime, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.InternalCount, 1);
@@ -1142,46 +1097,46 @@ void Test_External(void)
      * state set and time greater than the maximum
      */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 20;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.InternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 0;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneSTCF.Seconds       = 10;
-    CFE_TIME_Global.AtToneSTCF.Subseconds    = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_WAS_SET;
+    settime.Seconds                                          = 20;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.InternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Seconds     = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Subseconds  = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalGPS(settime, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.InternalCount, 1);
 
     /* Test setting time data from GPS (external source, state set) */
     UT_InitData();
-    CFE_TIME_Global.ClockSource              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ClockSetState            = CFE_TIME_SetState_WAS_SET;
-    settime.Seconds                          = 10;
-    settime.Subseconds                       = 0;
-    CFE_TIME_Global.ExternalCount            = 0;
-    CFE_TIME_Global.AtToneMET.Seconds        = 0;
-    CFE_TIME_Global.AtToneMET.Subseconds     = 0;
-    CFE_TIME_Global.AtToneSTCF.Seconds       = 10;
-    CFE_TIME_Global.AtToneSTCF.Subseconds    = 0;
-    CFE_TIME_Global.AtToneDelay.Seconds      = 0;
-    CFE_TIME_Global.AtToneDelay.Subseconds   = 0;
-    CFE_TIME_Global.AtToneLatch.Seconds      = 0;
-    CFE_TIME_Global.AtToneLatch.Subseconds   = 0;
-    CFE_TIME_Global.MaxDelta.Seconds         = 0;
-    CFE_TIME_Global.MaxDelta.Subseconds      = 1;
-    CFE_TIME_Global.MaxLocalClock.Seconds    = 0;
-    CFE_TIME_Global.MaxLocalClock.Subseconds = 0;
+    CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_NOT_SET;
+    settime.Seconds                                          = 10;
+    settime.Subseconds                                       = 0;
+    CFE_TIME_Global.ExternalCount                            = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Seconds      = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneMET.Subseconds   = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Seconds     = 10;
+    CFE_TIME_Global.ReferenceState[0].AtToneSTCF.Subseconds  = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneDelay.Subseconds = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Seconds    = 0;
+    CFE_TIME_Global.ReferenceState[0].AtToneLatch.Subseconds = 0;
+    CFE_TIME_Global.MaxDelta.Seconds                         = 0;
+    CFE_TIME_Global.MaxDelta.Subseconds                      = 1;
+    CFE_TIME_Global.MaxLocalClock.Seconds                    = 0;
+    CFE_TIME_Global.MaxLocalClock.Subseconds                 = 0;
     UT_SetBSP_Time(0, 0);
     CFE_TIME_ExternalGPS(settime, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.ExternalCount, 1);
@@ -1266,7 +1221,7 @@ void Test_External(void)
     /* Test setting time data from Time (external source, state set) */
     UT_InitData();
     CFE_TIME_Global.ClockSource                              = CFE_TIME_SourceSelect_EXTERNAL;
-    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_WAS_SET;
+    CFE_TIME_Global.ReferenceState[0].ClockSetState          = CFE_TIME_SetState_NOT_SET;
     settime.Seconds                                          = 10;
     settime.Subseconds                                       = 0;
     CFE_TIME_Global.ExternalCount                            = 0;
@@ -1312,31 +1267,31 @@ void Test_PipeCmds(void)
 {
     union
     {
-        CFE_MSG_Message_t              message;
-        CFE_TIME_ToneDataCmd_t         tonedatacmd;
-        CFE_TIME_ToneSignalCmd_t       tonesignalcmd;
-        CFE_TIME_FakeToneCmd_t         timesendcmd;
-        CFE_TIME_SendHkCmd_t           sendhkcmd;
-        CFE_TIME_1HzCmd_t              onehzcmd;
-        CFE_TIME_NoopCmd_t             noopcmd;
-        CFE_TIME_ResetCountersCmd_t    resetcounterscmd;
-        CFE_TIME_SendDiagnosticCmd_t   diagtlmcmd;
-        CFE_TIME_SetStateCmd_t         statecmd;
-        CFE_TIME_SetSourceCmd_t        sourcecmd;
-        CFE_TIME_SetSignalCmd_t        signalcmd;
-        CFE_TIME_AddDelayCmd_t         adddelaycmd;
-        CFE_TIME_SubDelayCmd_t         subdelaycmd;
-        CFE_TIME_SetTimeCmd_t          settimecmd;
-        CFE_TIME_SetMETCmd_t           setmetcmd;
-        CFE_TIME_SetSTCFCmd_t          setstcfcmd;
-        CFE_TIME_SetLeapSecondsCmd_t   leapscmd;
-        CFE_TIME_AddAdjustCmd_t        addadjcmd;
-        CFE_TIME_SubAdjustCmd_t        subadjcmd;
-        CFE_TIME_Add1HZAdjustmentCmd_t add1hzadjcmd;
-        CFE_TIME_Sub1HZAdjustmentCmd_t sub1hzadjcmd;
+        CFE_MSG_Message_t                message;
+        CFE_TIME_ToneDataCmd_t           tonedatacmd;
+        CFE_TIME_ToneSignalCmd_t         tonesignalcmd;
+        CFE_TIME_FakeToneCmd_t           timesendcmd;
+        CFE_TIME_SendHkCmd_t             sendhkcmd;
+        CFE_TIME_OneHzCmd_t              onehzcmd;
+        CFE_TIME_NoopCmd_t               noopcmd;
+        CFE_TIME_ResetCountersCmd_t      resetcounterscmd;
+        CFE_TIME_SendDiagnosticCmd_t     diagtlmcmd;
+        CFE_TIME_SetStateCmd_t           statecmd;
+        CFE_TIME_SetSourceCmd_t          sourcecmd;
+        CFE_TIME_SetSignalCmd_t          signalcmd;
+        CFE_TIME_AddDelayCmd_t           adddelaycmd;
+        CFE_TIME_SubDelayCmd_t           subdelaycmd;
+        CFE_TIME_SetTimeCmd_t            settimecmd;
+        CFE_TIME_SetMETCmd_t             setmetcmd;
+        CFE_TIME_SetSTCFCmd_t            setstcfcmd;
+        CFE_TIME_SetLeapSecondsCmd_t     leapscmd;
+        CFE_TIME_AddAdjustCmd_t          addadjcmd;
+        CFE_TIME_SubAdjustCmd_t          subadjcmd;
+        CFE_TIME_AddOneHzAdjustmentCmd_t add1hzadjcmd;
+        CFE_TIME_SubOneHzAdjustmentCmd_t sub1hzadjcmd;
     } CmdBuf;
 
-    UT_SoftwareBusSnapshot_Entry_t LocalSnapshotData = {.MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_HK_TLM_MID)};
+    UT_SoftwareBusSnapshot_Entry_t LocalSnapshotData = { .MsgId = CFE_SB_MSGID_WRAP_VALUE(CFE_TIME_HK_TLM_MID) };
 
 #if (CFE_PLATFORM_TIME_CFG_SERVER == true)
     uint32 count;
@@ -1420,7 +1375,9 @@ void Test_PipeCmds(void)
     CFE_TIME_Global.LocalIntCounter       = 1;
     CFE_TIME_Global.LocalTaskCounter      = 1;
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.resetcounterscmd),
+    UT_CallTaskPipe(CFE_TIME_TaskPipe,
+                    &CmdBuf.message,
+                    sizeof(CmdBuf.resetcounterscmd),
                     UT_TPID_CFE_TIME_CMD_RESET_COUNTERS_CC);
     CFE_UtAssert_EVENTSENT(CFE_TIME_RESET_EID);
 
@@ -1448,7 +1405,9 @@ void Test_PipeCmds(void)
     /* Test sending the request diagnostics command */
     UT_InitData();
     memset(&CmdBuf, 0, sizeof(CmdBuf));
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.diagtlmcmd),
+    UT_CallTaskPipe(CFE_TIME_TaskPipe,
+                    &CmdBuf.message,
+                    sizeof(CmdBuf.diagtlmcmd),
                     UT_TPID_CFE_TIME_CMD_SEND_DIAGNOSTIC_TLM_CC);
     CFE_UtAssert_EVENTSENT(CFE_TIME_DIAG_EID);
 
@@ -1798,15 +1757,17 @@ void Test_PipeCmds(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CFE_TIME_Global.CommandCounter      = 0;
     CFE_TIME_Global.CommandErrorCounter = 0;
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.add1hzadjcmd),
-                    UT_TPID_CFE_TIME_CMD_ADD_1HZ_ADJUSTMENT_CC);
+    UT_CallTaskPipe(CFE_TIME_TaskPipe,
+                    &CmdBuf.message,
+                    sizeof(CmdBuf.add1hzadjcmd),
+                    UT_TPID_CFE_TIME_CMD_ADD_ONEHZ_ADJUSTMENT_CC);
 
 #if (CFE_PLATFORM_TIME_CFG_SERVER == true)
-    CFE_UtAssert_EVENTSENT(CFE_TIME_1HZ_EID);
+    CFE_UtAssert_EVENTSENT(CFE_TIME_ONEHZ_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 1);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 0);
 #else
-    CFE_UtAssert_EVENTSENT(CFE_TIME_1HZ_CFG_EID);
+    CFE_UtAssert_EVENTSENT(CFE_TIME_ONEHZ_CFG_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 1);
 #endif
@@ -1816,7 +1777,7 @@ void Test_PipeCmds(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CFE_TIME_Global.CommandCounter      = 0;
     CFE_TIME_Global.CommandErrorCounter = 0;
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, 0, UT_TPID_CFE_TIME_CMD_ADD_1HZ_ADJUSTMENT_CC);
+    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, 0, UT_TPID_CFE_TIME_CMD_ADD_ONEHZ_ADJUSTMENT_CC);
     CFE_UtAssert_EVENTSENT(CFE_TIME_LEN_ERR_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 1);
@@ -1826,15 +1787,17 @@ void Test_PipeCmds(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CFE_TIME_Global.CommandCounter      = 0;
     CFE_TIME_Global.CommandErrorCounter = 0;
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.sub1hzadjcmd),
-                    UT_TPID_CFE_TIME_CMD_SUB_1HZ_ADJUSTMENT_CC);
+    UT_CallTaskPipe(CFE_TIME_TaskPipe,
+                    &CmdBuf.message,
+                    sizeof(CmdBuf.sub1hzadjcmd),
+                    UT_TPID_CFE_TIME_CMD_SUB_ONEHZ_ADJUSTMENT_CC);
 
 #if (CFE_PLATFORM_TIME_CFG_SERVER == true)
-    CFE_UtAssert_EVENTSENT(CFE_TIME_1HZ_EID);
+    CFE_UtAssert_EVENTSENT(CFE_TIME_ONEHZ_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 1);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 0);
 #else
-    CFE_UtAssert_EVENTSENT(CFE_TIME_1HZ_CFG_EID);
+    CFE_UtAssert_EVENTSENT(CFE_TIME_ONEHZ_CFG_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 1);
 #endif
@@ -1844,7 +1807,7 @@ void Test_PipeCmds(void)
     memset(&CmdBuf, 0, sizeof(CmdBuf));
     CFE_TIME_Global.CommandCounter      = 0;
     CFE_TIME_Global.CommandErrorCounter = 0;
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, 0, UT_TPID_CFE_TIME_CMD_SUB_1HZ_ADJUSTMENT_CC);
+    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, 0, UT_TPID_CFE_TIME_CMD_SUB_ONEHZ_ADJUSTMENT_CC);
     CFE_UtAssert_EVENTSENT(CFE_TIME_LEN_ERR_EID);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandCounter, 0);
     UtAssert_UINT32_EQ(CFE_TIME_Global.CommandErrorCounter, 1);
@@ -1890,7 +1853,9 @@ void Test_PipeCmds(void)
     CFE_TIME_Global.CommandCounter      = 0;
     CFE_TIME_Global.CommandErrorCounter = 0;
     CmdBuf.leapscmd.Payload.LeapSeconds = 0;
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.leapscmd),
+    UT_CallTaskPipe(CFE_TIME_TaskPipe,
+                    &CmdBuf.message,
+                    sizeof(CmdBuf.leapscmd),
                     UT_TPID_CFE_TIME_CMD_SET_LEAP_SECONDS_CC);
 
 #if (CFE_PLATFORM_TIME_CFG_SERVER == true)
@@ -1929,7 +1894,7 @@ void Test_PipeCmds(void)
     /* In the 1Hz state machine it should call PSP GetTime as part,
         of latching the clock.  This is tested only to see that the latch executed. */
     UT_InitData();
-    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.onehzcmd), UT_TPID_CFE_TIME_1HZ_CMD);
+    UT_CallTaskPipe(CFE_TIME_TaskPipe, &CmdBuf.message, sizeof(CmdBuf.onehzcmd), UT_TPID_CFE_TIME_ONEHZ_CMD);
     UtAssert_NONZERO(UT_GetStubCount(UT_KEY(CFE_PSP_GetTime)));
 }
 
@@ -2741,7 +2706,7 @@ void Test_CleanUpApp(void)
     /* Clean up an app which did not have a callback */
     AppIndex = 4;
     UT_SetDataBuffer(UT_KEY(CFE_ES_AppID_ToIndex), &AppIndex, sizeof(AppIndex), false);
-    CFE_UtAssert_SUCCESS(CFE_TIME_CleanUpApp(TestAppId));
+    CFE_UtAssert_SUCCESS(CFE_TIME_CleanUpApp(CFE_RESOURCEID_TO_ULONG(TestAppId)));
 
     Count = 0;
     for (i = 0; i < (sizeof(CFE_TIME_Global.SynchCallback) / sizeof(CFE_TIME_Global.SynchCallback[0])); i++)
@@ -2758,7 +2723,7 @@ void Test_CleanUpApp(void)
     /* Clean up an app which did have a callback */
     AppIndex = 2;
     UT_SetDataBuffer(UT_KEY(CFE_ES_AppID_ToIndex), &AppIndex, sizeof(AppIndex), false);
-    CFE_UtAssert_SUCCESS(CFE_TIME_CleanUpApp(TestAppId));
+    CFE_UtAssert_SUCCESS(CFE_TIME_CleanUpApp(CFE_RESOURCEID_TO_ULONG(TestAppId)));
 
     Count = 0;
     for (i = 0; i < (sizeof(CFE_TIME_Global.SynchCallback) / sizeof(CFE_TIME_Global.SynchCallback[0])); i++)
@@ -2775,10 +2740,11 @@ void Test_CleanUpApp(void)
      * This is effectively a no-op but here for coverage */
     AppIndex = 99999;
     UT_SetDataBuffer(UT_KEY(CFE_ES_AppID_ToIndex), &AppIndex, sizeof(AppIndex), false);
-    UtAssert_INT32_EQ(CFE_TIME_CleanUpApp(CFE_ES_APPID_UNDEFINED), CFE_TIME_CALLBACK_NOT_REGISTERED);
+    UtAssert_INT32_EQ(CFE_TIME_CleanUpApp(CFE_RESOURCEID_TO_ULONG(CFE_ES_APPID_UNDEFINED)),
+                      CFE_TIME_CALLBACK_NOT_REGISTERED);
 
     /* CFE_ES_AppID_ToIndex failure */
     UT_InitData();
     UT_SetDeferredRetcode(UT_KEY(CFE_ES_AppID_ToIndex), 1, -2);
-    UtAssert_INT32_EQ(CFE_TIME_CleanUpApp(CFE_ES_APPID_UNDEFINED), -2);
+    UtAssert_INT32_EQ(CFE_TIME_CleanUpApp(CFE_RESOURCEID_TO_ULONG(CFE_ES_APPID_UNDEFINED)), -2);
 }

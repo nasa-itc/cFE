@@ -18,11 +18,12 @@
 set(${DEP}_SRC
     fsw/src/cfe_msg_ccsdspri.c
     fsw/src/cfe_msg_init.c
-    fsw/src/cfe_msg_verify.c
+    fsw/src/cfe_msg_integrity.c
     fsw/src/cfe_msg_msgid_shared.c
     fsw/src/cfe_msg_sechdr_checksum.c
     fsw/src/cfe_msg_sechdr_fc.c
     fsw/src/cfe_msg_sechdr_time.c
+    fsw/src/cfe_msg_objtab.c
 )
 
 # Source selection for if CCSDS extended header is included, and MsgId version use

@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -39,15 +39,15 @@
 typedef struct
 {
     CFE_SB_MsgId_t     MsgId;
-    uint32             UserLength;
-    uint32             TotalLength;
+    size_t             UserLength;
+    size_t             TotalLength;
     uint16             CommandCode;
     CFE_TIME_SysTime_t TimeStamp;
 } CFE_SB_StubMsg_MetaData_t;
 
 static CFE_SB_StubMsg_MetaData_t *CFE_SB_StubMsg_GetMetaData(const CFE_MSG_Message_t *MsgPtr)
 {
-    void *                    MetaPtr;
+    void                     *MetaPtr;
     CFE_SB_StubMsg_MetaData_t DefaultMeta;
     size_t                    MetaSize;
     UT_EntryKey_t             MsgKey = (UT_EntryKey_t)MsgPtr;
@@ -66,9 +66,152 @@ static CFE_SB_StubMsg_MetaData_t *CFE_SB_StubMsg_GetMetaData(const CFE_MSG_Messa
 
     return MetaPtr;
 }
+
+/*------------------------------------------------------------
+ *
+ * Helper function to fabricate a MsgID value for testing purposes
+ *
+ * Note this is not intended to match a real MsgID value used in flight
+ * software builds, it is just for UT.  The fabricated value just needs
+ * to pass the "CFE_SB_IsValidMsgId()" test.
+ *
+ *------------------------------------------------------------*/
+static void UT_CFE_SB_FabricateMsgIdValue(UT_EntryKey_t FuncKey, bool IsCmd, uint16 TopicId, uint16 InstanceNum)
+{
+    CFE_SB_MsgId_Atom_t MsgIdValue;
+
+    /* This makes the bits line up with the "traditional" use of the first 16
+     * bits of a CCSDS space packet as a MsgId */
+    MsgIdValue = 1;
+    if (IsCmd)
+    {
+        MsgIdValue |= 2;
+    }
+    MsgIdValue <<= 4;
+    MsgIdValue  |= InstanceNum & 0xF;
+    MsgIdValue <<= 7;
+    MsgIdValue  |= TopicId & 0x7F;
+
+    UT_Stub_SetReturnValue(FuncKey, MsgIdValue);
+}
+
 /*
 ** Functions
 */
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_LocalCmdTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_LocalCmdTopicIdToMsgId(void                   *UserObj,
+                                                     UT_EntryKey_t           FuncKey,
+                                                     const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, true, TopicId, 1);
+    }
+}
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_LocalTlmTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_LocalTlmTopicIdToMsgId(void                   *UserObj,
+                                                     UT_EntryKey_t           FuncKey,
+                                                     const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, false, TopicId, 1);
+    }
+}
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_GlobalCmdTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_GlobalCmdTopicIdToMsgId(void                   *UserObj,
+                                                      UT_EntryKey_t           FuncKey,
+                                                      const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, true, TopicId, 0);
+    }
+}
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_GlobalTlmTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_GlobalTlmTopicIdToMsgId(void                   *UserObj,
+                                                      UT_EntryKey_t           FuncKey,
+                                                      const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, false, TopicId, 0);
+    }
+}
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_CmdTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_CmdTopicIdToMsgId(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+    uint16 InstanceNum;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId     = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+        InstanceNum = UT_Hook_GetArgValueByName(Context, "InstanceNum", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, true, TopicId, InstanceNum);
+    }
+}
+
+/*------------------------------------------------------------
+ *
+ * Default handler for CFE_SB_TlmTopicIdToMsgId coverage stub function
+ *
+ *------------------------------------------------------------*/
+void UT_DefaultHandler_CFE_SB_TlmTopicIdToMsgId(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    uint16 TopicId;
+    uint16 InstanceNum;
+
+    if (!UT_Stub_GetInt32StatusCode(Context, NULL))
+    {
+        TopicId     = UT_Hook_GetArgValueByName(Context, "TopicId", uint16);
+        InstanceNum = UT_Hook_GetArgValueByName(Context, "InstanceNum", uint16);
+
+        UT_CFE_SB_FabricateMsgIdValue(FuncKey, false, TopicId, InstanceNum);
+    }
+}
 
 /*------------------------------------------------------------
  *
@@ -115,12 +258,12 @@ void UT_DefaultHandler_CFE_SB_DeletePipe(void *UserObj, UT_EntryKey_t FuncKey, c
  *------------------------------------------------------------*/
 void UT_DefaultHandler_CFE_SB_GetPipeName(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
-    char * PipeNameBuf  = UT_Hook_GetArgValueByName(Context, "PipeNameBuf", char *);
+    char  *PipeNameBuf  = UT_Hook_GetArgValueByName(Context, "PipeNameBuf", char *);
     size_t PipeNameSize = UT_Hook_GetArgValueByName(Context, "PipeNameSize", size_t);
 
     size_t      UserBuffSize;
     size_t      BuffPosition;
-    void *      TempBuff;
+    void       *TempBuff;
     const char *NameBuff;
     int32       status;
 
@@ -255,7 +398,7 @@ void UT_DefaultHandler_CFE_SB_TransmitBuffer(void *UserObj, UT_EntryKey_t FuncKe
  *------------------------------------------------------------*/
 void UT_DefaultHandler_CFE_SB_MessageStringGet(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
-    char *      DestStringPtr   = UT_Hook_GetArgValueByName(Context, "DestStringPtr", char *);
+    char       *DestStringPtr   = UT_Hook_GetArgValueByName(Context, "DestStringPtr", char *);
     const char *SourceStringPtr = UT_Hook_GetArgValueByName(Context, "SourceStringPtr", const char *);
     const char *DefaultString   = UT_Hook_GetArgValueByName(Context, "DefaultString", const char *);
     size_t      DestMaxSize     = UT_Hook_GetArgValueByName(Context, "DestMaxSize", size_t);
@@ -301,7 +444,7 @@ void UT_DefaultHandler_CFE_SB_MessageStringGet(void *UserObj, UT_EntryKey_t Func
  *------------------------------------------------------------*/
 void UT_DefaultHandler_CFE_SB_MessageStringSet(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
-    char *      DestStringPtr   = UT_Hook_GetArgValueByName(Context, "DestStringPtr", char *);
+    char       *DestStringPtr   = UT_Hook_GetArgValueByName(Context, "DestStringPtr", char *);
     const char *SourceStringPtr = UT_Hook_GetArgValueByName(Context, "SourceStringPtr", const char *);
     size_t      DestMaxSize     = UT_Hook_GetArgValueByName(Context, "DestMaxSize", size_t);
 
@@ -341,14 +484,14 @@ void UT_DefaultHandler_CFE_SB_MessageStringSet(void *UserObj, UT_EntryKey_t Func
 void UT_DefaultHandler_CFE_SB_GetUserData(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
     CFE_MSG_Message_t *MsgPtr = UT_Hook_GetArgValueByName(Context, "MsgPtr", CFE_MSG_Message_t *);
-    uint8 *            BytePtr;
-    void *             Result;
-    uint16             HdrSize;
+    uint8             *BytePtr;
+    void              *Result;
+    size_t             HdrSize;
 
     if (UT_Stub_CopyToLocal(UT_KEY(CFE_SB_GetUserData), &Result, sizeof(Result)) != sizeof(Result))
     {
         BytePtr = (uint8 *)MsgPtr;
-        if ((MsgPtr->Byte[0] & 0x10) != 0)
+        if ((*BytePtr & 0x10) != 0)
         {
             HdrSize = sizeof(CFE_MSG_CommandHeader_t);
         }
@@ -428,7 +571,8 @@ void UT_DefaultHandler_CFE_SB_SetUserDataLength(void *UserObj, UT_EntryKey_t Fun
  * Default handler for CFE_SB_AllocateMessageBuffer coverage stub function
  *
  *------------------------------------------------------------*/
-void UT_DefaultHandler_CFE_SB_AllocateMessageBuffer(void *UserObj, UT_EntryKey_t FuncKey,
+void UT_DefaultHandler_CFE_SB_AllocateMessageBuffer(void                   *UserObj,
+                                                    UT_EntryKey_t           FuncKey,
                                                     const UT_StubContext_t *Context)
 {
     int32            status;

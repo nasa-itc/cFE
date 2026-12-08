@@ -18,7 +18,7 @@ set (ut_${DEP}_tests
     test_msg_not.c
     test_msg_pri_not.c
     test_cfe_msg_init.c
-    test_cfe_msg_verify.c
+    test_cfe_msg_integrity.c
     test_cfe_msg_ccsdspri.c
     test_cfe_msg_msgid_shared.c
     test_cfe_msg_checksum.c
@@ -46,8 +46,8 @@ endif (MISSION_MSGID_V2)
 
 
 add_cfe_coverage_test(${DEP} ALL
-    "msg_UT.c;${ut_${DEP}_tests}"  # This list needs to be passed as a single argument
-    "${UNIT_SRCS}"
+    TESTCASE_SOURCES "msg_UT.c" "${ut_${DEP}_tests}"
+    SUBJECT_SOURCES  "${UNIT_SRCS}"
 )
 
 # This permits UT test cases to directly access private headers in the fsw/src dir

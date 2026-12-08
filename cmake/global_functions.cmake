@@ -9,6 +9,21 @@
 ##################################################################
 
 include(CMakeParseArguments)
+include(CheckCCompilerFlag)
+
+# This is done here at the global level so this definition is used for
+# ALL code on ALL targets, including host-side tools.  Ideally, this should
+# only be necessary on the core_api interface, but it does not fully propagate
+# to all unit test targets.  If/when that issue is resolved, this can be removed.
+if (CFE_EDS_ENABLED)
+
+    # Propagate the setting to a C preprocessor define of the same name
+    # The CFE_EDS_ENABLED switch indicates that any
+    # compile-time preprocessor blocks should be enabled in this build
+    add_definitions(-DCFE_EDS_ENABLED)
+
+endif(CFE_EDS_ENABLED)
+
 
 ##################################################################
 #
@@ -54,10 +69,13 @@ function(cfe_locate_implementation_file OUTPUT_VAR FILE_NAME)
   foreach(BASEDIR ${IMPL_SEARCH_BASEDIRS})
     list(APPEND IMPL_SEARCH_PATH "${BASEDIR}${FILE_NAME}")
 
+    # Get relative directory
+    string(REPLACE ${MISSION_SOURCE_DIR} "" RELATIVEDIR ${BASEDIR})
+
     # A target-specific prefixed filename gets priority over a direct filename match
-    # But do not include this variant if the prefix is already part of the basedir
+    # But do not include this variant if the prefix is already part of the relative search path
     foreach (PREFIX ${LOCATEIMPL_ARG_PREFIX})
-      if (NOT "${BASEDIR}" MATCHES "/${PREFIX}/")
+      if (NOT "${RELATIVEDIR}" MATCHES "/${PREFIX}/")
         list(APPEND IMPL_SEARCH_PATH "${BASEDIR}${PREFIX}_${FILE_NAME}")
       endif()
     endforeach()
@@ -137,6 +155,56 @@ function(generate_c_headerfile FILE_NAME)
         @ONLY)
 
 endfunction(generate_c_headerfile)
+
+##################################################################
+#
+# FUNCTION: generate_configfile_set
+#
+# A function to create safe include file wrappers
+#
+# Rather than symlinking to the include file (which might not work the same on all platforms)
+# we can create a build-specific include file that just #include's the real file
+#
+# This also supports "stacking" multiple component files together by specifying more than one
+# source file for the wrapper.
+#
+# This function now accepts named parameters:
+#
+function(generate_configfile_set)
+  set(CFGFILE_PREFIX)
+
+  if (CFE_EDS_ENABLED)
+    list(APPEND CFGFILE_PREFIX "eds")
+  endif(CFE_EDS_ENABLED)
+
+  list(APPEND CFGFILE_PREFIX "default")
+
+  # Create wrappers around the all the config header files
+  # This makes them individually overridable by the missions, without modifying
+  # the distribution default copies
+  foreach(CFGFILE ${ARGN})
+    # Locate the correct fallback file
+    set(DEFAULT_SOURCE)
+    foreach (FBPREFIX ${CFGFILE_PREFIX})
+      set(CHECK_FILE "${CMAKE_CURRENT_LIST_DIR}/config/${FBPREFIX}_${CFGFILE}")
+      if (EXISTS ${CHECK_FILE})
+        set(DEFAULT_SOURCE FALLBACK_FILE "${CHECK_FILE}")
+        break()
+      endif()
+    endforeach()
+
+    if (VERBOSE)
+      message(STATUS "Generating ${CFGFILE} with options: ${DEFAULT_SOURCE}")
+    endif(VERBOSE)
+
+    generate_config_includefile(
+      FILE_NAME           "${CFGFILE}"
+      ${DEFAULT_SOURCE}
+    )
+  endforeach()
+
+endfunction(generate_configfile_set)
+
 
 ##################################################################
 #
@@ -347,3 +415,31 @@ function(read_targetconfig)
   endforeach(SYSVAR ${TGTSYS_LIST})
 
 endfunction(read_targetconfig)
+
+# Add compilation options only if supported by the compiler of a known language.
+#
+# PRE: Only the C language is currently supported.
+function(add_compile_options_if_available LANG)
+
+  if(NOT "${LANG}" STREQUAL "C")
+    message(WARNING
+      "Call to add_compile_options_if_available with unsupported language ${LANG}. Options will be ignored."
+    )
+  endif()
+
+  set(AVAILABLE_OPTIONS "")
+
+  # Add flags to AVAILABLE_OPTIONS only if supported by the compiler.
+  foreach(OPTION IN LISTS ARGN)
+    unset(IS_OPTION_SUPPORTED CACHE)
+    if("${LANG}" STREQUAL "C")
+      CHECK_C_COMPILER_FLAG("${OPTION}" IS_OPTION_SUPPORTED)
+    endif()
+    if (${IS_OPTION_SUPPORTED})
+      list(APPEND AVAILABLE_OPTIONS ${OPTION})
+    endif (${IS_OPTION_SUPPORTED})
+  endforeach()
+
+  add_compile_options("$<$<COMPILE_LANGUAGE:${LANG}>:${AVAILABLE_OPTIONS}>")
+
+endfunction(add_compile_options_if_available)

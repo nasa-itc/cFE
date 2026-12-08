@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -33,6 +33,10 @@
 #include "cfe_config.h"
 #include "target_config.h"
 
+#include "cfe_config_init.h"
+#include "cfe_config_lookup.h"
+#include "cfe_config_set.h"
+
 /*
  * Actual definition of the config registry table
  *
@@ -41,7 +45,7 @@
  */
 typedef struct
 {
-    const char *            UnknownString;
+    const char             *UnknownString;
     CFE_Config_ValueEntry_t Table[CFE_ConfigIdOffset_MAX];
 } CFE_Config_Global_t;
 
@@ -53,6 +57,15 @@ extern CFE_Config_Global_t CFE_Config_Global;
  ******************************
  */
 
+bool        CFE_Config_StrCaseEq(const char *c1, const char *c2);
+const char *CFE_Config_FindTargetKeyValue(CFE_ConfigKeyValue_t *ConfigList, const char *KeyName);
+const char *CFE_Config_IsModuleInList(CFE_ConfigName_t *ModuleListPtr, const char *ModuleName);
+const char *CFE_Config_IsPspModule(CFE_StaticModuleLoadEntry_t *PspModuleList, const char *ModuleName);
+const char *CFE_Config_FindStaticModName(CFE_ConfigName_t *ModuleListSet[], size_t SetLength, const char *ModuleName);
+void        CFE_Config_SetupModuleVersions(CFE_ConfigName_t     *ModuleListSet[],
+                                           size_t                SetLength,
+                                           CFE_ConfigKeyValue_t *ActiveList);
+
 /**
  * @brief Converts a configuration ID to a table index
  *
@@ -63,7 +76,7 @@ static inline uint32 CFE_Config_IdToOffset(CFE_ConfigId_t ConfigId)
 {
     uint32 OffsetVal;
 
-    OffsetVal = CFE_RESOURCEID_TO_ULONG(ConfigId);
+    OffsetVal  = CFE_RESOURCEID_TO_ULONG(ConfigId);
     OffsetVal -= CFE_CONFIGID_BASE;
 
     return OffsetVal;
@@ -79,20 +92,5 @@ static inline CFE_ConfigId_t CFE_Config_OffsetToId(uint32 OffsetVal)
 {
     return CFE_CONFIGID_C(CFE_ResourceId_FromInteger(CFE_CONFIGID_BASE + OffsetVal));
 }
-
-bool        CFE_Config_StrCaseEq(const char *c1, const char *c2);
-const char *CFE_Config_FindTargetKeyValue(CFE_ConfigKeyValue_t *ConfigList, const char *KeyName);
-const char *CFE_Config_IsModuleInList(CFE_ConfigName_t *ModuleListPtr, const char *ModuleName);
-const char *CFE_Config_IsPspModule(CFE_StaticModuleLoadEntry_t *PspModuleList, const char *ModuleName);
-const char *CFE_Config_FindStaticModName(CFE_ConfigName_t *ModuleListSet[], size_t SetLength, const char *ModuleName);
-
-void CFE_Config_SetupModuleVersions(CFE_ConfigName_t *ModuleListSet[], size_t SetLength,
-                                    CFE_ConfigKeyValue_t *ActiveList);
-void CFE_Config_SetupBasicBuildInfo(void);
-
-/**
- * @brief Gets the value record associated with a config ID
- */
-CFE_Config_ValueEntry_t *CFE_Config_LocateConfigRecordByID(CFE_ConfigId_t ConfigId);
 
 #endif /* CFE_CONFIG_PRIV_H */

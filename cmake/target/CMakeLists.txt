@@ -50,14 +50,38 @@ configure_file(${CFE_SOURCE_DIR}/cmake/cfe_generated_file.h.in ${CMAKE_CURRENT_B
 
 # Generate lists of modules that will be statically linked into this CFE core target
 set(GENERATED_ENTRIES_CORE_MODULES)
+set(GENERATED_ENTRIES_CORE_OBJTAB)
+set(GENERATED_ENTRIES_CORE_EXTERNS)
 foreach(DEP core_api ${MISSION_CORE_MODULES})
     list(APPEND GENERATED_ENTRIES_CORE_MODULES "{ \"${DEP}\" },\n")
+    get_target_property(MODULE_SOURCES ${DEP} SOURCES)
+    foreach(SRC ${MODULE_SOURCES})
+        string(REGEX MATCH "_objtab\.c.?.?$" HAS_OBJTAB ${SRC})
+        if (HAS_OBJTAB)
+            string(TOUPPER "CFE_${DEP}" ENTRY_NAME)
+            list(APPEND GENERATED_ENTRIES_CORE_EXTERNS 
+                "extern Target_ObjectTable_t ${ENTRY_NAME}_ModuleEntry\;\n" 
+            )
+            list(APPEND GENERATED_ENTRIES_CORE_OBJTAB 
+                "&${ENTRY_NAME}_ModuleEntry,\n" 
+            )
+            break()
+        endif()
+    endforeach()
 endforeach()
 
 set(GENERATED_ENTRIES_STATIC_APPS)
 foreach(DEP ${${TGTNAME}_STATIC_APPLIST})
     list(APPEND GENERATED_ENTRIES_STATIC_APPS "{ \"${DEP}\" },\n")
 endforeach()
+
+string(CONCAT GENERATED_FILE_HEADER
+    "/* This file is auto-generated from CMake build system.  Do not manually edit! */\n"
+    "#include \"target_config.h\"\n"
+    "#include \"target_objtab.h\"\n" # for Target_ObjectTable_t
+    "\n"
+    ${GENERATED_ENTRIES_CORE_EXTERNS}
+)
 
 string(CONCAT GENERATED_FILE_CONTENT
     "CFE_ConfigName_t CFE_CORE_MODULE_LIST[] = {\n"
@@ -67,6 +91,10 @@ string(CONCAT GENERATED_FILE_CONTENT
     "CFE_ConfigName_t CFE_STATIC_APP_LIST[] = {\n"
     ${GENERATED_ENTRIES_STATIC_APPS}
     "{ NULL } /* End of list */\n"
+    "};\n"
+    "const Target_ObjectTable_t * const CFE_CORE_MODULE_OBJTAB[] = {\n"
+    ${GENERATED_ENTRIES_CORE_OBJTAB}
+    "NULL /* End of list */\n"
     "};\n"
 )
 
@@ -156,7 +184,8 @@ if (${TGTNAME}_APPLIST)
 
   set_target_properties(core-${TGTNAME} PROPERTIES ENABLE_EXPORTS TRUE)
 
-  if (("${CMAKE_C_COMPILER_ID}" STREQUAL "GNU") OR ("${CMAKE_C_COMPILER_ID}" STREQUAL "Clang"))
+  if (("${CMAKE_C_COMPILER_ID}" STREQUAL "GNU") OR ("${CMAKE_C_COMPILER_ID}" STREQUAL "Clang")
+      OR ("${CMAKE_C_COMPILER_ID}" STREQUAL "QCC") OR ("${CMAKE_C_COMPILER_ID}" STREQUAL "Q++"))
     # The option pair for GNU gcc/ld tools
     set(START_WHOLE_ARCHIVE "--whole-archive")
     set(STOP_WHOLE_ARCHIVE  "--no-whole-archive")
@@ -192,6 +221,37 @@ set(CFE_LINK_NORMAL_LIBS
     ${${TGTNAME}_PSP_MODULELIST}
     ${${TGTNAME}_STATIC_APPLIST}
 )
+
+# If EDS is enabled, then the generated dictionary objects are linked with CFE.
+# This can be done statically or dynamically, depending on user preferences.
+if (CFE_EDS_ENABLED)
+
+    # Determine EDS object linking mode for final executable.
+    # This should be configured via the toolchain file,
+    # with the default being FALSE (static link)
+    if (CFE_EDS_LINK_MODE STREQUAL GLOBAL)
+
+        # In this mode the full EDS object is statically linked
+        # In addition, also pull in the runtime lib, which
+        # supports script language bindings and UI display
+        list(APPEND CFE_LINK_WHOLE_LIBS
+            cfe_edsdb_static
+            edslib_runtime_static
+        )
+
+    endif()
+
+    list(APPEND CFE_LINK_WHOLE_LIBS
+        cfe_missionlib_runtime_static
+        cfe_missionlib_sb_dispatchdb_static
+    )
+
+    # Set a preprocessor define so the source will reference the right thing
+    target_compile_definitions(core-${TGTNAME} PRIVATE
+        CFE_EDS_LINK_MODE_${CFE_EDS_LINK_MODE}
+    )
+
+endif(CFE_EDS_ENABLED)
 
 # Handle the list of "embedded files" that should be linked into CFE.
 # These are arbitrary files in the mission config that are converted
@@ -276,4 +336,3 @@ target_link_libraries(core-${TGTNAME}
 # This is implemented in a separate function so
 # it may be overridden in an OS-specific manner if necessary.
 cfe_exec_do_install(${TGTNAME})
-

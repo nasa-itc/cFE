@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -138,6 +138,12 @@ CFE_Status_t CFE_FS_ReadHeader(CFE_FS_Header_t *Hdr, osal_id_t FileDes)
         */
         OsStatus = OS_read(FileDes, Hdr, sizeof(CFE_FS_Header_t));
 
+        /* Check if the read was successful */
+        if (OsStatus != sizeof(CFE_FS_Header_t))
+        {
+            return CFE_STATUS_EXTERNAL_RESOURCE_FAIL;
+        }
+
         /* Determine if this processor is a little endian processor */
         /* cppcheck-suppress knownConditionTrueFalse */
         if ((*(char *)(&EndianCheck)) == 0x04)
@@ -146,11 +152,7 @@ CFE_Status_t CFE_FS_ReadHeader(CFE_FS_Header_t *Hdr, osal_id_t FileDes)
             /* its standard big-endian format into a little endian format to ease user access    */
             CFE_FS_ByteSwapCFEHeader(Hdr);
         }
-    }
 
-    if (OsStatus >= OS_SUCCESS)
-    {
-        /* The "OsStatus" reflects size actually read */
         Result = (long)OsStatus;
     }
     else
@@ -354,6 +356,7 @@ void CFE_FS_ByteSwapUint32(uint32 *Uint32ToSwapPtr)
     char *InPtr  = (char *)&Temp;
     char *OutPtr = (char *)Uint32ToSwapPtr;
 
+    /* SAD: Safe access to InPtr[0-3] and OutPtr[0-3] as both manipulate bytes within 4-byte integers. */
     OutPtr[0] = InPtr[3];
     OutPtr[1] = InPtr[2];
     OutPtr[2] = InPtr[1];
@@ -366,8 +369,12 @@ void CFE_FS_ByteSwapUint32(uint32 *Uint32ToSwapPtr)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-int32 CFE_FS_ParseInputFileNameEx(char *OutputBuffer, const char *InputBuffer, size_t OutputBufSize,
-                                  size_t InputBufSize, const char *DefaultInput, const char *DefaultPath,
+int32 CFE_FS_ParseInputFileNameEx(char       *OutputBuffer,
+                                  const char *InputBuffer,
+                                  size_t      OutputBufSize,
+                                  size_t      InputBufSize,
+                                  const char *DefaultInput,
+                                  const char *DefaultPath,
                                   const char *DefaultExtension)
 {
     int32       Status;
@@ -444,10 +451,10 @@ int32 CFE_FS_ParseInputFileNameEx(char *OutputBuffer, const char *InputBuffer, s
                 if (ComponentPtr != NULL)
                 {
                     /* has path: use pathname from input, advance InputPtr to next part (filename) */
-                    ComponentLen = ComponentPtr - InputPtr;
-                    ComponentPtr = InputPtr;
-                    InputPtr += ComponentLen;
-                    InputLen -= ComponentLen;
+                    ComponentLen  = ComponentPtr - InputPtr;
+                    ComponentPtr  = InputPtr;
+                    InputPtr     += ComponentLen;
+                    InputLen     -= ComponentLen;
                 }
                 else
                 {
@@ -475,10 +482,10 @@ int32 CFE_FS_ParseInputFileNameEx(char *OutputBuffer, const char *InputBuffer, s
                 if (ComponentPtr != NULL)
                 {
                     /* has ext: use pathname from input, advance InputPtr to next part (extension) */
-                    ComponentLen = ComponentPtr - InputPtr;
-                    ComponentPtr = InputPtr;
-                    InputPtr += ComponentLen;
-                    InputLen -= ComponentLen;
+                    ComponentLen  = ComponentPtr - InputPtr;
+                    ComponentPtr  = InputPtr;
+                    InputPtr     += ComponentLen;
+                    InputLen     -= ComponentLen;
                 }
                 else
                 {
@@ -493,8 +500,8 @@ int32 CFE_FS_ParseInputFileNameEx(char *OutputBuffer, const char *InputBuffer, s
                     else
                     {
                         /* Use no extension */
-                        InputPtr = NULL;
-                        InputLen = 0;
+                        Component = END_COMPONENT;
+                        InputLen  = 0;
                     }
                 }
 
@@ -579,10 +586,16 @@ int32 CFE_FS_ParseInputFileNameEx(char *OutputBuffer, const char *InputBuffer, s
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-int32 CFE_FS_ParseInputFileName(char *OutputBuffer, const char *InputName, size_t OutputBufSize,
+int32 CFE_FS_ParseInputFileName(char                 *OutputBuffer,
+                                const char           *InputName,
+                                size_t                OutputBufSize,
                                 CFE_FS_FileCategory_t FileCategory)
 {
-    return CFE_FS_ParseInputFileNameEx(OutputBuffer, NULL, OutputBufSize, 0, InputName,
+    return CFE_FS_ParseInputFileNameEx(OutputBuffer,
+                                       NULL,
+                                       OutputBufSize,
+                                       0,
+                                       InputName,
                                        CFE_FS_GetDefaultMountPoint(FileCategory),
                                        CFE_FS_GetDefaultExtension(FileCategory));
 }
@@ -672,13 +685,13 @@ CFE_Status_t CFE_FS_ExtractFilenameFromPath(const char *OriginalPath, char *File
  *-----------------------------------------------------------------*/
 bool CFE_FS_RunBackgroundFileDump(uint32 ElapsedTime, void *Arg)
 {
-    CFE_FS_CurrentFileState_t *       State;
+    CFE_FS_CurrentFileState_t        *State;
     CFE_FS_BackgroundFileDumpEntry_t *Curr;
-    CFE_FS_FileWriteMetaData_t *      Meta;
+    CFE_FS_FileWriteMetaData_t       *Meta;
     int32                             OsStatus;
     int32                             Status;
     CFE_FS_Header_t                   FileHdr;
-    void *                            RecordPtr;
+    void                             *RecordPtr;
     size_t                            RecordSize;
     bool                              IsEOF;
 
@@ -737,14 +750,18 @@ bool CFE_FS_RunBackgroundFileDump(uint32 ElapsedTime, void *Arg)
             {
                 OS_close(State->Fd);
                 State->Fd = OS_OBJECT_ID_UNDEFINED;
-                Meta->OnEvent(Meta, CFE_FS_FileWriteEvent_HEADER_WRITE_ERROR, Status, State->RecordNum,
-                              sizeof(CFE_FS_Header_t), State->FileSize);
+                Meta->OnEvent(Meta,
+                              CFE_FS_FileWriteEvent_HEADER_WRITE_ERROR,
+                              Status,
+                              State->RecordNum,
+                              sizeof(CFE_FS_Header_t),
+                              State->FileSize);
             }
             else
             {
-                State->FileSize = sizeof(CFE_FS_Header_t);
-                State->Credit -= sizeof(CFE_FS_Header_t);
-                State->RecordNum = 0;
+                State->FileSize   = sizeof(CFE_FS_Header_t);
+                State->Credit    -= sizeof(CFE_FS_Header_t);
+                State->RecordNum  = 0;
             }
         }
     }
@@ -778,8 +795,12 @@ bool CFE_FS_RunBackgroundFileDump(uint32 ElapsedTime, void *Arg)
 
                 /* generate write error event */
                 /* NOTE: This converts the OSAL status directly into a CFE status for logging */
-                Meta->OnEvent(Meta, CFE_FS_FileWriteEvent_RECORD_WRITE_ERROR, (long)OsStatus, State->RecordNum,
-                              RecordSize, State->FileSize);
+                Meta->OnEvent(Meta,
+                              CFE_FS_FileWriteEvent_RECORD_WRITE_ERROR,
+                              (long)OsStatus,
+                              State->RecordNum,
+                              RecordSize,
+                              State->FileSize);
                 break;
             }
             else

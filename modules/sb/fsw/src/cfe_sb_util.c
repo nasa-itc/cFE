@@ -1,7 +1,7 @@
 /************************************************************************
- * NASA Docket No. GSC-18,719-1, and identified as “core Flight System: Bootes”
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
  *
- * Copyright (c) 2020 United States Government as represented by the
+ * Copyright (c) 2023 United States Government as represented by the
  * Administrator of the National Aeronautics and Space Administration.
  * All Rights Reserved.
  *
@@ -34,44 +34,6 @@
 #include "cfe_sb_module_all.h"
 
 #include <string.h>
-
-/*----------------------------------------------------------------
- *
- * Application-scope internal function
- * See description in header file for argument/return detail
- *
- *-----------------------------------------------------------------*/
-size_t CFE_SB_MsgHdrSize(const CFE_MSG_Message_t *MsgPtr)
-{
-    size_t         size      = 0;
-    bool           hassechdr = false;
-    CFE_MSG_Type_t type      = CFE_MSG_Type_Invalid;
-
-    if (MsgPtr == NULL)
-    {
-        return size;
-    }
-
-    CFE_MSG_GetHasSecondaryHeader(MsgPtr, &hassechdr);
-    CFE_MSG_GetType(MsgPtr, &type);
-
-    /* if secondary hdr is not present... */
-    /* Since all cFE messages must have a secondary hdr this check is not needed */
-    if (!hassechdr)
-    {
-        size = sizeof(CFE_MSG_Message_t);
-    }
-    else if (type == CFE_MSG_Type_Cmd)
-    {
-        size = sizeof(CFE_MSG_CommandHeader_t);
-    }
-    else if (type == CFE_MSG_Type_Tlm)
-    {
-        size = sizeof(CFE_MSG_TelemetryHeader_t);
-    }
-
-    return size;
-}
 
 /*----------------------------------------------------------------
  *
@@ -166,8 +128,11 @@ void CFE_SB_TimeStampMsg(CFE_MSG_Message_t *MsgPtr)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-int32 CFE_SB_MessageStringGet(char *DestStringPtr, const char *SourceStringPtr, const char *DefaultString,
-                              size_t DestMaxSize, size_t SourceMaxSize)
+int32 CFE_SB_MessageStringGet(char       *DestStringPtr,
+                              const char *SourceStringPtr,
+                              const char *DefaultString,
+                              size_t      DestMaxSize,
+                              size_t      SourceMaxSize)
 {
     int32 Result;
 
@@ -221,8 +186,10 @@ int32 CFE_SB_MessageStringGet(char *DestStringPtr, const char *SourceStringPtr, 
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-int32 CFE_SB_MessageStringSet(char *DestStringPtr, const char *SourceStringPtr, size_t DestMaxSize,
-                              size_t SourceMaxSize)
+int32 CFE_SB_MessageStringSet(char       *DestStringPtr,
+                              const char *SourceStringPtr,
+                              size_t      DestMaxSize,
+                              size_t      SourceMaxSize)
 {
     int32 Result;
 
